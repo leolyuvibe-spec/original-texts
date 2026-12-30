@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' ; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>原典 · Original Texts</title>
+<meta name="description" content="免费阅读圣经与巴利三藏，各版本对照，点词看释义。 Read the Bible and the Pali Tipitaka, free, with versions side by side.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17191c">
+<link rel="stylesheet" href="bible/fonts/fonts.css">
+<style>
+*{box-sizing:border-box}html{background:#17191c;color:#f3efe4;-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100dvh;display:grid;grid-template-rows:1fr 1fr auto;font-family:'Gentium Book Plus','Noto Serif SC','Songti SC',serif}
+a{color:inherit;text-decoration:none}
+main{display:contents}
+.b{display:flex;flex-direction:column;justify-content:center;padding:max(40px,env(safe-area-inset-top)) max(28px,8vw);min-height:42dvh}
+.b[href^=bible]{background:#1f3352 url(bible/img/grain.webp)}.b[href^=tipitaka]{background:#64241c url(tipitaka/img/grain.webp)}
+h1{font-size:clamp(34px,7vw,58px);font-weight:500;letter-spacing:.12em;line-height:1.3;margin:0}
+.o{font-size:clamp(17px,2.6vw,22px);opacity:.78;margin:10px 0 0}
+.g{font-size:17px;margin:30px 0 0;opacity:.92}.g:after{content:' ›'}
+.b:focus-visible{outline:2px solid #f3efe4;outline-offset:-10px}
+footer{padding:20px max(28px,8vw) max(20px,env(safe-area-inset-bottom));font-size:14px;line-height:1.7;color:#b5b4ae}
+footer p{margin:0}
+@media (min-width:820px){body{grid-template-columns:1fr 1fr;grid-template-rows:1fr auto}footer{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main>
+<a class="b" href="bible/"><h1>圣经</h1><p class="o"><span lang="he" dir="rtl">תורה נביאים וכתובים</span> · <span lang="el">Καινὴ Διαθήκη</span></p><p class="g">打开 <span lang="en">Bible</span></p></a>
+<a class="b" href="tipitaka/"><h1>巴利三藏</h1><p class="o" lang="pi">Tipiṭaka</p><p class="g">打开 <span lang="en">Pali Tipitaka</span></p></a>
+</main>
+<footer><p>完全免费，没有广告。书签和 AI 密钥只存在你的设备上。每个版本的来源与授权写在各自的“来源与授权”页。</p><p lang="en">Free, without advertising. Bookmarks and AI keys stay on your device. Sources and licences are listed inside each app.</p></footer>
+</body>
+</html>

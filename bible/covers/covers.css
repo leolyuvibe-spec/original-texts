@@ -1,0 +1,12 @@
+@font-face{font-family:Cv;font-display:swap;src:url(cv-ar.woff2) format('woff2');unicode-range:U+627,U+628,U+62A,U+62F,U+633,U+641,U+642,U+643,U+644,U+645,U+646,U+64A}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-he.woff2) format('woff2');unicode-range:U+5D0,U+5D1,U+5D4,U+5D5,U+5D9,U+5DB,U+5DD,U+5E0,U+5E8,U+5EA}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-hi.woff2) format('woff2');unicode-range:U+907,U+924,U+92A,U+92C,U+930,U+932,U+935,U+93E,U+93F,U+94D}
+@font-face{font-family:CvJ;font-display:swap;src:url(cv-ja.woff2) format('woff2');unicode-range:U+53E3,U+66F8,U+8056,U+8A33,U+8A9E}
+@font-face{font-family:CvK;font-display:swap;src:url(cv-ko.woff2) format('woff2');unicode-range:U+AC1C,U+ACBD,U+AE00,U+C11C,U+C131,U+C5ED,U+C804,U+D55C}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-latin.woff2) format('woff2');unicode-range:U+20,U+2C,U+2D,U+30,U+31,U+32,U+33,U+34,U+37,U+39,U+41,U+42,U+44,U+45,U+48,U+49,U+4A,U+4B,U+4C,U+4D,U+50,U+52,U+53,U+54,U+56,U+57,U+61,U+62,U+63,U+64,U+65,U+67,U+68,U+69,U+6C,U+6D,U+6E,U+6F,U+72,U+73,U+74,U+75,U+76,U+79,U+E1,U+ED}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-latin1.woff2) format('woff2');unicode-range:U+411,U+421,U+430,U+431,U+432,U+434,U+435,U+438,U+439,U+43B,U+43D,U+43E,U+43F,U+440,U+44B,U+44C,U+44F}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-latin2.woff2) format('woff2');unicode-range:U+394,U+39A,U+3AE,U+3B1,U+3B7,U+3B8,U+3B9,U+3BA,U+3BD}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-latin3.woff2) format('woff2');unicode-range:U+1F29,U+1F74}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-my.woff2) format('woff2');unicode-range:U+1000,U+1005,U+1019,U+101E,U+102C,U+1038,U+1039,U+103A,U+103B}
+@font-face{font-family:Cv;font-display:swap;src:url(cv-th.woff2) format('woff2');unicode-range:U+E04,U+E1E,U+E20,U+E21,U+E23,U+E30,U+E31,U+E35,U+E4C}
+@font-face{font-family:CvZ;font-display:swap;src:url(cv-zh.woff2) format('woff2');unicode-range:U+514D,U+5408,U+548C,U+5723,U+6587,U+65B0,U+6613,U+672C,U+7406,U+7684,U+7D93,U+7EA6,U+7ECF,U+8056,U+8B6F,U+8BFB,U+8D39}

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ccijgBeL+fczyiC8S8AdOlkvEReSXg12gBZrHvKX7jQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>圣经 · 原典</title>
+<meta name="description" content="圣经阅读 App：打开就有今日经文，和合本等二十二个版本可以对照，点一节看解读、原文逐词释义和串珠；屏幕底部的一团光可以听你说话，翻到经文、朗读、讲解。 Bible reader with passages for each day, parallel versions, tap-to-see Hebrew and Greek, cross references, and a talking AI light that finds, reads and explains passages.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+<meta name="theme-color" content="#1f3352">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+
+
+<link rel="stylesheet" href="covers/covers.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="fonts/fonts.css">
+</head>
+<body class="home up" data-app="bible">
+<script>if(location.hash.startsWith("#r-"))document.body.classList.remove("home")</script>
+<main id="main" tabindex="-1"></main>
+<button id="turnl" aria-label="上一章 Previous"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button id="turnr" aria-label="下一章 Next"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+<div id="pageno" aria-hidden="true"></div>
+<section id="home"><div class="hm"><div class="hb"></div></div></section>
+<script src="first/rows.js"></script><script src="js/first.js"></script>
+<div id="fade"></div>
+<section id="layer" hidden></section>
+<aside id="panel" hidden></aside>
+<div id="gl" hidden></div>
+<nav id="dock"><div class="dr"></div></nav>
+<div id="play" hidden></div>
+<section id="talk" hidden></section>
+<button id="orb" aria-label="陪读助手 Companion"><canvas></canvas></button>
+<div id="bar" role="toolbar" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>请打开 JavaScript 后阅读。</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
