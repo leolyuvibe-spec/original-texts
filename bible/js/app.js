@@ -1,5 +1,5 @@
 import { t, z, isZh, setLang, detect, LANGS, AI_LANG } from './i18n.js';
-import { ask, aiState, getAI, setAI, PROVIDERS, previewReady, inPreview } from './ai.js';
+import { ask, aiState, getAI, setAI, PROVIDERS, previewReady, inPreview, keyOwner, listModels, tryAI } from './ai.js';
 import { SOURCES } from './sources.js';
 import { NAME, WITHOUT } from './config.js';
 import { TOPICS } from './topics.js';
@@ -298,19 +298,49 @@ async function topicView(id) {
   const T = TOPICS.find(x => x.id === id); if (!T) return navView('topics'); const L = await Promise.all(T.p.map(([b, c, v, e]) => passage(b, c, v, e, true)));
   page(z(T.zh, T.en), `<div class="pt"><p>${z(T.leadZh, T.leadEn)}</p></div>${T.p.map(([b, c, v, e, zh, en], i) => { const r = { b, c, v, e }, to = `${uid(b, c)}---${v}`; return `<section class="tp"><h2>${esc(refLabel(r))}<small>${esc(vname(L[i].ver))}</small></h2><div class="tx ${CJ(L[i].ver) ? 'cj' : ''}" lang="${VER[L[i].ver][2]}">${L[i].html}</div><div class="r ex"><span class="tag">${z('解读', 'Note')}</span>${esc(z(zh, en))}</div><button class="btn s2" data-go="${to}">${z('打开这一章', 'Open the chapter')}</button></section>`; }).join('')}<div class="tp"><button class="btn" data-act="tell">${z('说说你的处境', 'Say it in your own words')}</button></div>`, 'nav-topics');
 }
-const errText = e => e instanceof TypeError && navigator.onLine !== false ? z('没有连上 AI 服务。先检查网络；有的服务不接受从网页或 App 里直接连接，可以在 AI 设置里换一家。', 'Could not reach the AI service. Check the connection first; some services refuse direct requests from a page or an app, so another one can be chosen in AI settings.') : e.refusal ? z('AI 没有回答这个问题，请换个问法。', 'The AI declined this question. Try wording it differently.') : e.status === 401 || e.status === 403 ? z('密钥不对或没有权限，请到 AI 设置里检查。', 'The key was rejected. Check it in AI settings.') : e.status === 429 ? z('请求太多或额度用完了，稍后再试。', 'Rate limit or quota reached. Try again later.') : z('没有连上 AI 服务：', 'Could not reach the AI service: ') + (e.message || '');
+// Says what went wrong with the AI, in plain words, and adds the service's own words.
+const errText = (e, a = getAI()) => {
+  const who = a.provider === 'custom' || !PROVIDERS[a.provider] ? z('这家 AI 服务', 'The AI service') : PROVIDERS[a.provider].name.replace(/ \(.*/, ''), k = e.kind, n = e.status, m = String(e.message || ''), told = n || !k && m ? `\n${who}${n ? ' ' + n : ''}${m ? z('：', ': ') + m : ''}` : '';
+  return (e.refusal ? z('AI 没有回答这个问题，请换个问法。', 'The AI declined this question. Try wording it differently.')
+    : e.name === 'TimeoutError' ? z('等了一分钟没有回答，稍后再试，或者换一个模型。', 'No answer within a minute. Try again later, or another model.')
+    : k === 'key' ? z('密钥里有不该有的字符，请重新复制一次，只要密钥本身。', 'The key contains characters that cannot be part of it. Copy it again, only the key itself.')
+    : k === 'address' ? z('接口地址不对，请检查。', 'The address is not valid.')
+    : k === 'offline' ? z('现在没有网络。', 'There is no network connection.')
+    : k === 'blocked' ? z(`网络是通的，但浏览器读不到 ${who} 的回答。多半是这家服务不允许网页直接连接，不一定是密钥的问题。可以换一家（Claude 和 Gemini 允许网页直连），或者用手机 App。`, `The network works, but the browser may not read the answer of ${who}. Most likely this service does not allow direct requests from web pages; the key may be fine. Choose another service (Claude and Gemini allow it) or use the iPhone app.`)
+    : k === 'net' ? z(`连不上 ${who}。请检查网络和接口地址，稍后再试。`, `Could not reach ${who}. Check the connection and the address, then try again.`)
+    : k === 'empty' ? z(`${who} 没有返回文字。请再试一次，或者换一个模型。`, `${who} returned no text. Try again, or choose another model.`)
+    : n === 401 || n === 403 ? z(`${who} 没有接受这个密钥。请检查有没有复制完整，服务商有没有选对。`, `${who} did not accept this key. Check that it is complete and that the right provider is chosen.`)
+    : n === 402 ? z(`${who} 账户余额不足，充值后再试。`, `The balance of the ${who} account is used up.`)
+    : n === 404 || n === 400 && /model/i.test(m) ? z('这个模型用不了，可能已经停用。请到 AI 设置里读取可用模型，另选一个。', 'This model is not available; it may have been withdrawn. List the models in AI settings and choose another.')
+    : n === 429 ? z('请求太多或额度用完了，稍后再试。', 'Rate limit or quota reached. Try again later.')
+    : n >= 500 ? z(`${who} 那边出了问题，稍后再试。`, `${who} is having trouble. Try again later.`)
+    : z('AI 服务出错了。', 'The AI service reported an error.')) + told;
+};
 function aiSettings() { openPanel({ tall: true, view: () => { const a = getAI(), p = a.provider || 'anthropic';
   frame(`<button aria-selected="true">${t('aikey')}</button>`, `<form id="aif"><p>${t('keynote')}</p>${inPreview() ? `<p class="note">${z('这是预览页，浏览器限制它连接外部 AI 服务，所以在这里填的密钥不能用。预览里直接提问即可，会使用你登录的 Claude 账号。', 'This is a preview page and cannot connect to outside AI services, so a key entered here will not work. Just ask: the preview uses your signed-in Claude account.')}</p>` : ''}
   <label class="fd"><span>${z('服务商', 'Provider')}</span><select name="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === p ? 'selected' : ''}>${k === 'custom' ? z('其他（OpenAI 兼容接口）', 'Other (OpenAI-compatible)') : v.name}</option>`).join('')}</select></label>
   <label class="fd"><span>${z('密钥（API key / token）', 'API key')}</span><input name="key" type="password" autocomplete="off" spellcheck="false" value="${esc(a.key || '')}"></label>
-  <label class="fd"><span>${z('模型名称', 'Model')}</span><input name="model" list="models" autocomplete="off" spellcheck="false" value="${esc(a.model || PROVIDERS[p].model)}"><datalist id="models"></datalist></label><button type="button" class="btn s2" data-act="models" style="margin-bottom:16px">${z('读取可用模型', 'List available models')}</button>
+  <label class="fd"><span>${z('模型名称', 'Model')}</span><input name="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.model || PROVIDERS[p].model)}"></label><label class="fd" id="mdl" hidden><span>${z('可用的模型', 'Available models')}</span><select></select></label><button type="button" class="btn s2" data-act="models" style="margin-bottom:16px">${z('读取可用模型', 'List available models')}</button>
   <label class="fd"><span>${z('接口地址（一般不用改）', 'Base URL (usually leave as is)')}</span><input name="base" autocomplete="off" spellcheck="false" value="${esc(a.base || PROVIDERS[p].base)}"></label><p class="hint" id="keylink"></p>
-  <div class="btns"><button class="btn">${t('save')}</button>${a.key ? `<button type="button" class="btn s2" data-act="aidel">${z('删除密钥', 'Delete the key')}</button>` : ''}</div></form>`);
+  <p class="note" id="aist" role="status" hidden></p><div class="btns"><button class="btn">${z('保存并试一次', 'Save and test')}</button>${a.key ? `<button type="button" class="btn s2" data-act="aidel">${z('删除密钥', 'Delete the key')}</button>` : ''}</div></form>`);
   const f = $('#aif'), link = () => { const u = PROVIDERS[f.provider.value].key; $('#keylink').innerHTML = u ? `${z('在这里申请密钥：', 'Get a key: ')}<a href="${u}" target="_blank" rel="noopener">${u.replace('https://', '')}</a>` : ''; }; link();
-  f.provider.onchange = () => { const v = PROVIDERS[f.provider.value]; f.base.value = v.base; f.model.value = v.model; link(); };
-  f.onsubmit = e => { e.preventDefault(); if (!f.key.value.trim()) return toast(z('请先填密钥', 'Enter a key first')); if (!f.model.value.trim()) return toast(z('请填模型名称', 'Enter a model name')); setAI({ provider: f.provider.value, key: f.key.value.trim(), model: f.model.value.trim(), base: f.base.value.trim() }); toast(z('已保存在这台设备上', 'Saved on this device')); closePanel(); };
+  f.provider.onchange = () => { const v = PROVIDERS[f.provider.value]; f.base.value = v.base; f.model.value = v.model; $('#mdl').hidden = true; link(); };
+  f.key.onchange = () => { const k = keyOwner(cleanKey(f)); if (k && k !== f.provider.value && f.provider.value !== 'custom') { f.provider.value = k; f.provider.onchange(); aiSay(z(`这是 ${PROVIDERS[k].name} 的密钥，服务商已经替你选好。`, `This is a key for ${PROVIDERS[k].name}, so that provider has been chosen.`)); } };
+  $('#mdl select').onchange = e => { if (e.target.value) f.model.value = e.target.value; };
+  f.onsubmit = async e => {
+    e.preventDefault(); if (!cleanKey(f)) return aiSay(z('请先填密钥', 'Enter a key first')); f.key.onchange(); if (!f.model.value.trim() && !(await showModels())) return; const v = formAI(f); if (!v.model) return aiSay(z('请从可用的模型里选一个', 'Choose one of the available models'));
+    setAI(v); if (inPreview()) { toast(z('已保存在这台设备上', 'Saved on this device')); return closePanel(); }
+    const b = f.querySelector('.btns .btn'); b.disabled = true; aiSay(z('已保存在这台设备上，正在试一次……', 'Saved on this device. Testing…'));
+    try { const w = await tryAI(v); setAI(w); if (!f.isConnected) return; f.model.value = w.model; aiSay(z(`连上了，可以提问了。模型：${w.model}`, `It works. You can ask now. Model: ${w.model}`)); } catch (x) { if (f.isConnected) aiSay(errText(x, v)); } finally { b.disabled = false; }
+  };
 } }); }
-async function listModels() { const f = $('#aif'), h = f.provider.value === 'anthropic' ? { 'x-api-key': f.key.value.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } : { authorization: 'Bearer ' + f.key.value.trim() }; try { const r = await fetch(f.base.value.replace(/\/+$/, '') + (f.provider.value === 'anthropic' ? '/v1/models' : '/models'), { headers: h }); if (!r.ok) throw new Error(r.status); const L = (await r.json()).data.map(m => m.id); $('#models').innerHTML = L.map(m => `<option value="${esc(m)}">`).join(''); toast(z(`找到 ${L.length} 个模型，点模型框选择`, `${L.length} models found`)); if (!f.model.value) f.model.value = L[0] || ''; } catch { toast(z('读取失败，请检查密钥和地址', 'Failed. Check the key and URL')); } }
+const cleanKey = f => f.key.value = f.key.value.replace(/\s+/g, ''), formAI = f => ({ provider: f.provider.value, key: cleanKey(f), model: f.model.value.trim(), base: f.base.value.trim() });
+const aiSay = m => { const p = $('#aist'); if (!p) return; p.textContent = m; p.hidden = false; p.scrollIntoView({ block: 'nearest' }); };
+async function showModels() {
+  const f = $('#aif'); if (!cleanKey(f)) { aiSay(z('请先填密钥', 'Enter a key first')); return false; } f.key.onchange(); aiSay(z('正在读取……', 'Loading…')); const v = formAI(f);
+  try { const L = await listModels(v); if (!f.isConnected) return false; if (!L.length) { aiSay(z('这家服务没有列出模型，请手动填写模型名称。', 'The service lists no models. Type the model name.')); return false; } $('#mdl').hidden = false; $('#mdl select').innerHTML = `<option value="">${z('请选择', 'Choose')}</option>` + L.map(m => `<option ${m === v.model ? 'selected' : ''}>${esc(m)}</option>`).join(''); aiSay(z(`找到 ${L.length} 个模型，在上面选一个。`, `${L.length} models found. Choose one above.`)); return true; }
+  catch (x) { if (f.isConnected) aiSay(errText(x, v)); return false; }
+}
 
 
 // ---------- settings ----------
@@ -350,7 +380,7 @@ const sources = () => page(t('sources'), `<div class="prose">${isZh() ? hans(SOU
 function hideBar() { bar.hidden = true; }
 let booking = 0; const openBook = () => { leave(); ACT.unlayer(); };
 const ACT = {
-  reload: () => location.reload(), close: closePanel, unlayer: () => { hideLayer(); try { history.replaceState(null, '', atHome() ? location.pathname + location.search : '#' + uid(cur.b, cur.c)); } catch {} }, settings, aiset: () => { if (comp.isOpen()) comp.close(); aiSettings(); }, models: listModels, pback: () => openPanel(P.back), aidel: () => { setAI(null); toast(z('密钥已删除', 'Key deleted')); closePanel(); },
+  reload: () => location.reload(), close: closePanel, unlayer: () => { hideLayer(); try { history.replaceState(null, '', atHome() ? location.pathname + location.search : '#' + uid(cur.b, cur.c)); } catch {} }, settings, aiset: () => { if (comp.isOpen()) comp.close(); aiSettings(); }, models: showModels, pback: () => openPanel(P.back), aidel: () => { setAI(null); toast(z('密钥已删除', 'Key deleted')); closePanel(); },
   tell: () => { comp.open({ listen: false }); document.querySelector('[data-c=life]')?.click(); }, expl: () => { S.inline = !S.inline; save(); rerender(); },
   plain: b => { const k = +b.closest('.b').dataset.v; mark(k); const f = () => openPanel({ i: k, tab: 'plain' }); pick({ i: k, open: f }); f(); }, intro: () => openPanel({ view: () => frame(`<button aria-selected="true">${hans('导读')}</button>`, `<div class="card"><h3>${esc(cur.ex.title)}</h3><p>${esc(cur.ex.intro)}</p><p class="hint">${hans('本 App 编写，不是经文。')}</p></div>`, `<div class="pf"><button data-act="readall">${z('读给我听', 'Read it to me')}</button></div>`) }), readall: () => { closePanel(); comp.read(1); },
   readhere: () => { const k = P.i; closePanel(); comp.read(k); },

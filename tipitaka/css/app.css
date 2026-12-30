@@ -188,3 +188,4 @@ body.wait:before{content:"";position:fixed;z-index:90;left:0;top:env(safe-area-i
 button:active,.held{opacity:.62}.shelf button:active,.op:active,.op.held,#orb:active{opacity:1}
 .cov{font-family:Cv,'EB Garamond','Gentium Book Plus',Georgia,serif}.cov:lang(zh){font-family:CvZ,'LXGW WenKai',KaiTi,serif}.cov:lang(zh) .ct{font-weight:500}.cov:lang(ja){font-family:CvJ,'Noto Serif JP',serif}
 .saffron{--c1:#b97a2b;--c2:#c48837;--c3:#ce9646}.olive{--c1:#5a5f3b;--c2:#676d46;--c3:#757b53}.indigo{--c1:#2f4056;--c2:#3b4e66;--c3:#495d76}.umber{--c1:#4b372a;--c2:#594335;--c3:#685041}.leaf{--c1:#eadab4;--c2:#e0cc9f;--c3:#d5bd89;--ci:#38220f}
+#aist{white-space:pre-line;overflow-wrap:anywhere}#aif .btn:disabled{opacity:.5}.msg>p{white-space:pre-line}

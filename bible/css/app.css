@@ -185,3 +185,4 @@ body.wait:before{content:"";position:fixed;z-index:90;left:0;top:env(safe-area-i
 button:active,.held{opacity:.62}.shelf button:active,.op:active,.op.held,#orb:active{opacity:1}
 .cov{font-family:Cv,'EB Garamond',Georgia,serif}.cov:lang(zh){font-family:CvZ,'Noto Serif SC','Songti SC',serif}.cov:lang(ja){font-family:CvJ,'Noto Serif JP',serif}.cov:lang(ko){font-family:CvK,'Noto Serif KR',serif}
 .slate{--c1:#4d6478;--c2:#5d768b}.clay{--c1:#a4543b;--c2:#b6684c}.sage{--c1:#566b58;--c2:#677e68}.plum{--c1:#573a47;--c2:#6b4b59}.sand{--c1:#e6dac0;--c2:#d8c8a6;--ci:#2c2a26}.stone{--c1:#cdd1cd;--c2:#bcc2be;--ci:#24282a}
+#aist{white-space:pre-line;overflow-wrap:anywhere}#aif .btn:disabled{opacity:.5}.msg>p{white-space:pre-line}
