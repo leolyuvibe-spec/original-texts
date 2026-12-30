@@ -320,26 +320,54 @@ function aiSettings() { openPanel({ tall: true, view: () => { const a = getAI(),
   frame(`<button aria-selected="true">${t('aikey')}</button>`, `<form id="aif"><p>${t('keynote')}</p>${inPreview() ? `<p class="note">${z('这是预览页，浏览器限制它连接外部 AI 服务，所以在这里填的密钥不能用。预览里直接提问即可，会使用你登录的 Claude 账号。', 'This is a preview page and cannot connect to outside AI services, so a key entered here will not work. Just ask: the preview uses your signed-in Claude account.')}</p>` : ''}
   <label class="fd"><span>${z('服务商', 'Provider')}</span><select name="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === p ? 'selected' : ''}>${k === 'custom' ? z('其他（OpenAI 兼容接口）', 'Other (OpenAI-compatible)') : v.name}</option>`).join('')}</select></label>
   <label class="fd"><span>${z('密钥（API key / token）', 'API key')}</span><input name="key" type="password" autocomplete="off" spellcheck="false" value="${esc(a.key || '')}"></label>
-  <label class="fd"><span>${z('模型名称', 'Model')}</span><input name="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.model || PROVIDERS[p].model)}"></label><label class="fd" id="mdl" hidden><span>${z('可用的模型', 'Available models')}</span><select></select></label><button type="button" class="btn s2" data-act="models" style="margin-bottom:16px">${z('读取可用模型', 'List available models')}</button>
-  <label class="fd"><span>${z('接口地址（一般不用改）', 'Base URL (usually leave as is)')}</span><input name="base" autocomplete="off" spellcheck="false" value="${esc(a.base || PROVIDERS[p].base)}"></label><p class="hint" id="keylink"></p>
+  <div class="fd" id="mdl"><span id="mdlt">${z('模型（点一下就选中）', 'Model (tap to choose)')}</span><input id="mdq" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${z('找模型', 'Find a model')}" aria-label="${z('找模型', 'Find a model')}" hidden><div id="mdr" role="radiogroup" aria-labelledby="mdlt"></div><p class="hint" id="mds" role="status"></p><button type="button" class="btn s2" data-act="models" hidden>${z('读取可用模型', 'List available models')}</button></div>
+  <details class="g" id="mdx"><summary><span style="font-family:var(--ui);font-size:16px">${z('手动填写', 'Enter by hand')}</span></summary><label class="fd"><span>${z('模型名称', 'Model name')}</span><input name="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.model || PROVIDERS[p].model)}"></label>
+  <label class="fd"><span>${z('接口地址（一般不用改）', 'Base URL (usually leave as is)')}</span><input name="base" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.base || PROVIDERS[p].base)}"></label></details><p class="hint" id="keylink"></p>
   <p class="note" id="aist" role="status" hidden></p><div class="btns"><button class="btn">${z('保存并试一次', 'Save and test')}</button>${a.key ? `<button type="button" class="btn s2" data-act="aidel">${z('删除密钥', 'Delete the key')}</button>` : ''}</div></form>`);
   const f = $('#aif'), link = () => { const u = PROVIDERS[f.provider.value].key; $('#keylink').innerHTML = u ? `${z('在这里申请密钥：', 'Get a key: ')}<a href="${u}" target="_blank" rel="noopener">${u.replace('https://', '')}</a>` : ''; }; link();
-  f.provider.onchange = () => { const v = PROVIDERS[f.provider.value]; f.base.value = v.base; f.model.value = v.model; $('#mdl').hidden = true; link(); };
-  f.key.onchange = () => { const k = keyOwner(cleanKey(f)); if (k && k !== f.provider.value && f.provider.value !== 'custom') { f.provider.value = k; f.provider.onchange(); aiSay(z(`这是 ${PROVIDERS[k].name} 的密钥，服务商已经替你选好。`, `This is a key for ${PROVIDERS[k].name}, so that provider has been chosen.`)); } };
-  $('#mdl select').onchange = e => { if (e.target.value) f.model.value = e.target.value; };
+  MD = null; f.provider.onchange = () => {
+    const v = PROVIDERS[f.provider.value], now = f.provider.value, k = cleanKey(f), o = keyOwner(k); f.base.value = v.base; f.model.value = v.model; MD = null;
+    if (now === a.provider) { f.key.value = a.key || ''; f.model.value = a.model || v.model; f.base.value = a.base || v.base; } else if (k && (k === a.key || o && o !== now)) f.key.value = '';  // a key goes only to the service it belongs to
+    link(); $('#mdx').open = now === 'custom'; offer();
+  };
+  f.key.onchange = () => { const k = keyOwner(cleanKey(f)); if (k && k !== f.provider.value && f.provider.value !== 'custom') { const v = f.key.value; f.provider.value = k; f.provider.onchange(); f.key.value = v; } MD = null; offer(); };
+  f.key.onpaste = () => setTimeout(() => f.isConnected && f.key.onchange());
+  f.base.onchange = () => { MD = null; offer(); }; f.model.onchange = () => drawModels(); $('#mdq').oninput = () => drawModels(); offer();
   f.onsubmit = async e => {
-    e.preventDefault(); if (!cleanKey(f)) return aiSay(z('请先填密钥', 'Enter a key first')); f.key.onchange(); if (!f.model.value.trim() && !(await showModels())) return; const v = formAI(f); if (!v.model) return aiSay(z('请从可用的模型里选一个', 'Choose one of the available models'));
+    e.preventDefault(); if (!cleanKey(f)) return aiSay(z('请先填密钥', 'Enter a key first')); if (!f.model.value.trim() && !MD) await showModels(); const v = formAI(f); if (!v.model) return aiSay(z('请先在上面选一个模型', 'Choose a model above first'));
     setAI(v); if (inPreview()) { toast(z('已保存在这台设备上', 'Saved on this device')); return closePanel(); }
     const b = f.querySelector('.btns .btn'); b.disabled = true; aiSay(z('已保存在这台设备上，正在试一次……', 'Saved on this device. Testing…'));
-    try { const w = await tryAI(v); setAI(w); if (!f.isConnected) return; f.model.value = w.model; aiSay(z(`连上了，可以提问了。模型：${w.model}`, `It works. You can ask now. Model: ${w.model}`)); } catch (x) { if (f.isConnected) aiSay(errText(x, v)); } finally { b.disabled = false; }
+    try { const w = await tryAI(v); setAI(w); if (!f.isConnected) return; f.model.value = w.model; drawModels(); aiSay(z(`连上了，可以提问了。模型：${w.model}`, `It works. You can ask now. Model: ${w.model}`)); } catch (x) { if (f.isConnected) aiSay(errText(x, v)); } finally { b.disabled = false; }
   };
 } }); }
 const cleanKey = f => f.key.value = f.key.value.replace(/\s+/g, ''), formAI = f => ({ provider: f.provider.value, key: cleanKey(f), model: f.model.value.trim(), base: f.base.value.trim() });
 const aiSay = m => { const p = $('#aist'); if (!p) return; p.textContent = m; p.hidden = false; p.scrollIntoView({ block: 'nearest' }); };
+// The models stand in the page as rows; a tap chooses one. MD: the names the service gave, or null while they are not known.
+let MD = null, mdrun = 0, mdall = false;
+const mdSay = m => { const p = $('#mds'); if (p) p.textContent = m; };
+function drawModels() {
+  const f = $('#aif'); if (!f) return; const now = f.model.value.trim(), q = $('#mdq').value.trim().toLowerCase(), rec = PROVIDERS[f.provider.value].model, many = !!MD && MD.length > 8; $('#mdq').hidden = !many;
+  let L = MD ? MD.filter(m => m.toLowerCase().includes(q)) : now ? [now] : []; const n = L.length; if (many && !q && !mdall) L = [...new Set([...(MD.includes(now) ? [now] : []), ...L])].slice(0, 8);
+  $('#mdr').innerHTML = L.map(m => `<button type="button" class="md" role="radio" aria-checked="${m === now}" data-act="model" data-m="${esc(m)}"><i></i><span>${esc(m)}</span>${m === rec ? `<small>${z('推荐', 'Suggested')}</small>` : ''}</button>`).join('') + (L.length < n ? `<button type="button" class="md more" data-act="modelall">${z(`全部 ${n} 个`, `All ${n}`)}</button>` : '');
+}
+function chooseModel(m) {
+  const f = $('#aif'), a = getAI(); f.model.value = m; for (const b of f.querySelectorAll('.md[data-m]')) b.setAttribute('aria-checked', b.dataset.m === m); $('#aist').hidden = true;
+  if (a.key && a.key === cleanKey(f) && a.provider === f.provider.value) { setAI({ ...a, model: m }); mdSay(z(`已换成 ${m}`, `Now using ${m}`)); } else mdSay(z(`选了 ${m}。点下面的“保存并试一次”。`, `${m} chosen. Now tap “Save and test” below.`));
+}
+// Reads the list at once when it is clear whose key it is; otherwise there is a button for it.
+function offer() {
+  const f = $('#aif'), k = cleanKey(f), p = f.provider.value, o = keyOwner(k), b = $('[data-act=models]', f), sure = k && f.base.value.trim() && (o ? o === p || p === 'custom' : k === getAI().key && p === getAI().provider || ['openai', 'deepseek', 'custom'].includes(p)); mdrun++; mdall = false; $('#mdq').value = ''; drawModels();
+  b.hidden = !k || sure || inPreview(); mdSay(k || inPreview() ? '' : z('填好密钥，这里会列出能用的模型。', 'Once the key is entered, the available models are listed here.')); if (sure && !inPreview()) showModels();
+}
 async function showModels() {
-  const f = $('#aif'); if (!cleanKey(f)) { aiSay(z('请先填密钥', 'Enter a key first')); return false; } f.key.onchange(); aiSay(z('正在读取……', 'Loading…')); const v = formAI(f);
-  try { const L = await listModels(v); if (!f.isConnected) return false; if (!L.length) { aiSay(z('这家服务没有列出模型，请手动填写模型名称。', 'The service lists no models. Type the model name.')); return false; } $('#mdl').hidden = false; $('#mdl select').innerHTML = `<option value="">${z('请选择', 'Choose')}</option>` + L.map(m => `<option ${m === v.model ? 'selected' : ''}>${esc(m)}</option>`).join(''); aiSay(z(`找到 ${L.length} 个模型，在上面选一个。`, `${L.length} models found. Choose one above.`)); return true; }
-  catch (x) { if (f.isConnected) aiSay(errText(x, v)); return false; }
+  const f = $('#aif'), b = $('[data-act=models]', f); if (!cleanKey(f)) return mdSay(z('请先填密钥', 'Enter a key first')); const my = ++mdrun, v = formAI(f); b.hidden = true; mdSay(z('正在读取能用的模型……', 'Reading the available models…'));
+  try {
+    const all = await listModels(v); if (my !== mdrun || !f.isConnected) return; const talk = all.filter(m => !/embed|whisper|tts|dall-e|image|moderation|audio|realtime|transcribe|sora|veo|lyria|aqa/i.test(m)), L = talk.length ? talk : all;
+    if (!L.length) { $('#mdx').open = true; return mdSay(z('这家服务没有列出模型，请在下面手动填写。', 'The service lists no models. Enter the name by hand below.')); }
+    MD = L; const was = f.model.value.trim(), rec = PROVIDERS[v.provider].model, saved = getAI(); let now = L.includes(was) ? was : L.includes(rec) ? rec : v.provider === 'deepseek' ? L.find(m => /flash/.test(m)) || L[0] : L.length === 1 ? L[0] : ''; f.model.value = now; drawModels();
+    mdSay(now && was && now !== was ? z(`原来的 ${was} 已经不能用，换成了 ${now}，也可以点别的。`, `${was} is no longer available; ${now} is chosen instead. Tap another to change.`) : now ? z(`有 ${L.length} 个能用，现在选的是 ${now}。`, `${L.length} available. Chosen: ${now}.`) : z(`有 ${L.length} 个能用，点一个选中。`, `${L.length} available. Tap one to choose it.`));
+    if (now && now !== was && saved.key === v.key && saved.provider === v.provider) setAI({ ...saved, model: now });
+  } catch (x) { if (my !== mdrun || !f.isConnected) return; mdSay(errText(x, v)); b.hidden = false; }
 }
 
 
@@ -380,7 +408,7 @@ const sources = () => page(t('sources'), `<div class="prose">${isZh() ? hans(SOU
 function hideBar() { bar.hidden = true; }
 let booking = 0; const openBook = () => { leave(); ACT.unlayer(); };
 const ACT = {
-  reload: () => location.reload(), close: closePanel, unlayer: () => { hideLayer(); try { history.replaceState(null, '', atHome() ? location.pathname + location.search : '#' + uid(cur.b, cur.c)); } catch {} }, settings, aiset: () => { if (comp.isOpen()) comp.close(); aiSettings(); }, models: showModels, pback: () => openPanel(P.back), aidel: () => { setAI(null); toast(z('密钥已删除', 'Key deleted')); closePanel(); },
+  reload: () => location.reload(), close: closePanel, unlayer: () => { hideLayer(); try { history.replaceState(null, '', atHome() ? location.pathname + location.search : '#' + uid(cur.b, cur.c)); } catch {} }, settings, aiset: () => { if (comp.isOpen()) comp.close(); aiSettings(); }, models: showModels, model: b => chooseModel(b.dataset.m), modelall: () => { mdall = true; drawModels(); }, pback: () => openPanel(P.back), aidel: () => { setAI(null); toast(z('密钥已删除', 'Key deleted')); closePanel(); },
   tell: () => { comp.open({ listen: false }); document.querySelector('[data-c=life]')?.click(); }, expl: () => { S.inline = !S.inline; save(); rerender(); },
   plain: b => { const k = +b.closest('.b').dataset.v; mark(k); const f = () => openPanel({ i: k, tab: 'plain' }); pick({ i: k, open: f }); f(); }, intro: () => openPanel({ view: () => frame(`<button aria-selected="true">${hans('导读')}</button>`, `<div class="card"><h3>${esc(cur.ex.title)}</h3><p>${esc(cur.ex.intro)}</p><p class="hint">${hans('本 App 编写，不是经文。')}</p></div>`, `<div class="pf"><button data-act="readall">${z('读给我听', 'Read it to me')}</button></div>`) }), readall: () => { closePanel(); comp.read(1); },
   readhere: () => { const k = P.i; closePanel(); comp.read(k); },
