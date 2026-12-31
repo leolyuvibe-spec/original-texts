@@ -1,5 +1,5 @@
 // Offline support for the web version: app files are refreshed in the background, text packs are kept once read.
-const V = 'bible-23';
+const V = 'bible-24';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => c.addAll(['./', 'index.html', 'css/app.css', 'js/app.js', 'js/ai.js', 'js/orb.js', 'js/home.js', 'js/first.js', 'js/covers.js', 'first/rows.js', 'img/grain.webp', 'js/voice.js', 'js/companion.js', 'js/live.js', 'js/mic.js', 'js/shell.js', 'js/i18n.js', 'js/sources.js', 'js/config.js', 'js/topics.js', 'data/index.json', 'icon-64.png', 'icon-180.png']))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x.startsWith('bible-')).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

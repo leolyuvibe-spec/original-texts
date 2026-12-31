@@ -12,18 +12,19 @@ export function createCompanion(h) {
   const earEl = $('.ear'), say = $('.say'), chips = $('.chips'), chat = $('#chat'), form = $('.tkf'), box = form.firstElementChild, body = $('.tkb');
   let mode = 'rest', C = [], about = null, ac = null, spoken = false, reading = null, turn = 0;
   const prefs = h.prefs;  // { voice: true|false }: whether the last question was spoken
-  // Two ways of talking: live, over an open line to the service (T), or by turns, with the device turning speech into text and back.
-  let T = null, badUntil = 0; const goesLive = () => performance.now() > badUntil && liveReady(), canHear = () => V.canHear() || goesLive();
+  // Hearing and speaking are kept apart from answering. The device does both, in turns (V), or a voice service of the reader's own over an open line (W),
+  // and then the reader may cut in. Either way the question goes to the AI chosen for the answers.
+  let W = null, badUntil = 0, joined = '', cutBy = 0; const M = () => W || V, open2 = () => performance.now() > badUntil && liveReady(), canHear = () => V.canHear() || open2(), canSpeak = () => !!W || V.canSpeak();
   const set = s => { orb.set(s); drawEar(); };
   // live: the talk goes on by voice. The microphone opens again after every answer; it is shut only while the answer is spoken, or it would hear itself.
   let live = false, words = '', at = 0, heardAt = 0, fails = 0;
   function drawEar() {
-    const st = T?.state(), hears = T ? st === 'listen' : V.listening(); talk.classList.toggle('live', live); $('.mic').setAttribute('aria-pressed', live); earEl.classList.toggle('on', hears); earEl.classList.toggle('said', !!words);
-    earEl.textContent = !canHear() ? '' : words || (T ? st === 'connect' ? z('正在接通', 'Connecting') : st === 'speak' ? T.half() ? z('说完接着听你说。点一下光可以打断', 'I’ll listen again after this. Tap the light to cut in') : z('可以直接开口打断', 'Just speak to cut in') : st === 'think' ? z('正在想', 'Thinking') : z('我在听，随时可以说', 'I’m listening') : '') || (hears ? z('我在听，接着说', 'I’m listening, go on') : live && V.speaking() ? z('说完接着听你说。点一下光可以打断', 'I’ll listen again after this. Tap the light to cut in') : live && ac ? z('正在想', 'Thinking') : live ? '' : z('点一下光，接着说', 'Tap the light to go on talking'));
+    const st = W?.state(), hears = W ? st === 'listen' && !ac : V.listening(); talk.classList.toggle('live', live); $('.mic').setAttribute('aria-pressed', live); earEl.classList.toggle('on', hears); earEl.classList.toggle('said', !!words);
+    earEl.textContent = !canHear() ? '' : words || (W ? st === 'connect' ? z('正在接通', 'Connecting') : st === 'speak' ? W.half() ? z('说完接着听你说。点一下光可以打断', 'I’ll listen again after this. Tap the light to cut in') : z('可以直接开口打断', 'Just speak to cut in') : ac ? z('正在想', 'Thinking') : z('我在听，随时可以说', 'I’m listening') : '') || (hears ? z('我在听，接着说', 'I’m listening, go on') : live && V.speaking() ? z('说完接着听你说。点一下光可以打断', 'I’ll listen again after this. Tap the light to cut in') : live && ac ? z('正在想', 'Thinking') : live ? '' : z('点一下光，接着说', 'Tap the light to go on talking'));
   }
-  function mute() { const t = T; T = null; t?.stop(); live = false; clearTimeout(at); words = ''; if (V.listening()) V.stopListening(true); }
+  function mute() { const t = W; W = null; t?.stop(); live = false; clearTimeout(at); words = ''; if (V.listening()) V.stopListening(true); }
   // Opens the microphone again by itself, unless something else is going on.
-  function again(ms = 350) { clearTimeout(at); if (live && !T) at = setTimeout(() => { if (live && mode === 'deck' && !V.speaking() && !V.listening() && !reading && !document.hidden) hear(true); }, ms); drawEar(); }
+  function again(ms = 350) { clearTimeout(at); if (live && !W) at = setTimeout(() => { if (live && mode === 'deck' && !V.speaking() && !V.listening() && !reading && !document.hidden) hear(true); }, ms); drawEar(); }
 
   // ---------- open and close ----------
   function open(o = {}) {
@@ -47,47 +48,33 @@ export function createCompanion(h) {
 
   // ---------- listening ----------
   function hear(auto) {
-    clearTimeout(at); const lively = !auto && goesLive(); if (mode === 'deck' && !lively) return follow(auto);
+    clearTimeout(at); if (W) return drawEar(); if (mode === 'deck') return !auto && open2() ? line2() : follow(auto);
     if (mode === 'rest') { mode = 'ask'; B.add('talking', 'ask'); talk.hidden = false; chat.hidden = true; say.hidden = chips.hidden = false; drawChips(); }
-    if (lively) return talkLive();
+    if (!auto && open2()) return line2();
     live = true; ac?.abort(); V.unlock(); line(z('请说', 'Go ahead'), 'idle'); set('listen');
     const ok = V.listen({ lang: h.lang(), onReady: () => { line(z('我在听', 'I’m listening'), 'idle'); }, onText: s => { line(s); chips.hidden = true; orb.bump(.5); }, onDone: s => { if (mode !== 'ask') return; if (s) { spoken = true; prefs.voice = true; h.save(); send(s); } else { set('rest'); chips.hidden = false; line(z('没有听到。再点一下光，或者打字。', 'I heard nothing. Tap the light again, or type.'), 'idle'); } },
       onError: c => { if (mode !== 'ask') return; set('rest'); chips.hidden = false; live = false; prefs.voice = false; form.classList.toggle('deaf', !canHear()); line(c === 'not_granted' ? z('没有话筒权限。可以打字，也可以用键盘上的话筒。', 'No access to the microphone. You can type instead.') : z('想问什么？', 'What would you like to ask?'), 'idle'); } });
     if (!ok) { set('rest'); line(z('这里还不能直接听你说话。可以打字，也可以用键盘上的话筒。', 'This page cannot listen here. Type, or use the microphone on your keyboard.'), 'idle'); }
   }
-  const LIVE_RULES = () => `
-
-Live conversation: you and the reader are now talking by voice, in real time, with the text open in front of the reader. This replaces the writing rules above: speak, do not write. Never say reference codes, “>>” lines, brackets, numbers of paragraphs or Markdown; name a passage the way people say it. Two to four sentences at a time unless the reader wants more; then let the reader speak. If the reader cuts in, follow the reader.
-Turning the page: call show_passage with one reference in the form described above, before you explain a passage that is not on screen. Explain only the text that the app gives you; if a passage is not found, say so. Never recite scripture from memory. Call turn_page for the next or previous chapter, and end_talk when the reader says goodbye or wants to stop.
-Messages that begin with [app] come from the app and tell you what is on screen now. Do not answer them.
-If the reader speaks another language than the one named above, answer in that language.`;
-  async function screen() { const w = h.here(about), all = h.home() ? '' : await h.guideText().catch(() => ''); return `${h.home() ? 'The reader is on the opening page and has not chosen this passage; it is only where they stopped last time.\n' : ''}On screen: ${w.label}\n${await h.context(w.k, about || {})}${all && all.length < 7000 ? '\nThe whole of it:\n' + all : ''}`; }
-  // The live talk. What is said by either side is written down in the sheet and kept for later questions.
-  let onPage = '', told = 0, liveTyped = () => {};
-  function talkLive() {
-    ac?.abort(); V.stopListening(true); V.hush(); T?.stop(); live = true; words = ''; line(z('正在接通', 'Connecting'), 'idle'); let me, turn = null;
-    const begin = q => { if (turn) return; h.leave(); deck(); $('.tkh span').textContent = h.here(about).label; [...chat.querySelectorAll('.more')].forEach(x => x.remove()); chat.insertAdjacentHTML('beforeend', `<div class="turn"><p class="uq" hidden></p><div class="msg"></div></div>`); const el = chat.lastElementChild; turn = { el, q: '', a: '' }; body.scrollTo({ top: el.offsetTop - 8 }); if (q) asked(q); };
-    const asked = q => { turn.q = q; const p = turn.el.firstElementChild; p.hidden = false; p.textContent = q; }, end = () => { const t = turn; turn = null; words = ''; if (!t) return; if (!t.q && !t.a) return t.el.remove(); if (t.q) C.push({ role: 'user', show: t.q, content: t.q }); else C.push({ role: 'user', content: '(…)' }); C.push({ role: 'assistant', content: t.a || '(…)' }); C.key = null; if (t.a) { t.el.lastElementChild.innerHTML = h.who() + h.md(t.a); } drawEar(); };
-    const mineNow = () => T === me; liveTyped = q => { end(); begin(q); };
-    me = T = createTalk(liveCfg(), {
-      system: async () => { onPage = h.here().id; const past = C.slice(-12).map(m => `${m.role === 'user' ? 'Reader' : 'You'}: ${(m.show || m.content).slice(0, 600)}`).join('\n'); return h.sys(false) + LIVE_RULES() + '\n\n[app] ' + await screen() + (past ? '\n\nWhat was said so far:\n' + past : ''); },
-      onReady: () => { if (!mineNow()) return; prefs.voice = true; h.save(); if (mode === 'ask') line(z('我在听，请说', 'I’m listening'), 'idle'); drawEar(); },
-      onState: s => { if (mineNow()) set(s === 'connect' ? 'think' : s); }, onLevel: x => orb.bump(Math.min(.5, x * 6)),
-      onHeard: (s, last) => { if (!mineNow()) return; if (mode === 'ask') { line(s); chips.hidden = true; } if (s) { begin(); asked(s); } words = last ? '' : s; drawEar(); },
-      onSaid: s => { if (!mineNow()) return; begin(); words = ''; turn.a = s; turn.el.lastElementChild.innerHTML = h.who() + h.live(s); orb.bump(.12); },
-      onCut: end, onTurn: end, onHalf: () => { if (mineNow()) { h.toast(z('话筒听到了 AI 自己的声音，改成说完再听。戴上耳机可以随时打断。', 'The microphone picked up the answer itself, so it now listens after each answer. With headphones you can cut in.')); drawEar(); } },
-      onTool: async (n, a) => {
-        if (n === 'turn_page') { const was = h.here().id; await h.command(a.direction === 'previous' ? 'previous chapter' : 'next chapter', { close: () => {}, read: () => {} }); for (let i = 0; i < 20 && h.here().id === was; i++) await new Promise(r => setTimeout(r, 100)); onPage = h.here().id; about = null; return onPage === was ? { result: 'There is no further chapter in that direction.' } : { result: await screen() }; }
-        if (n === 'show_passage') { const p = await h.textOf(String(a.reference || '')); if (!p) return { error: 'This reference is not in the app. Tell the reader you could not find it.' }; h.leave(); await h.follow(String(a.reference)); about = null; onPage = h.here().id; api.refresh(); return p; }
-        return { result: 'ok' };
-      },
-      onEnd: why => { end(); if (!mineNow()) return; T = null; live = false; words = ''; set('rest'); if (typeof why === 'object') return failed(why); if (why !== 'idle') { if (mode === 'ask') { line(z('点一下光说话，或者打字', 'Tap the light to speak, or type'), 'idle'); chips.hidden = false; } return drawEar(); } { const s = z('好一会儿没人说话，话筒先关了。点一下光接着说。', 'Nobody has spoken for a while, so the microphone is off. Tap the light to go on.'); return mode === 'ask' ? (line(s, 'idle'), chips.hidden = false) : void (earEl.textContent = s); } },
+  // The open line: the words come from the service, and so does the voice that reads the answer. See live.js.
+  function line2() {
+    ac?.abort(); V.stopListening(true); V.hush(); live = true; words = joined = ''; if (mode === 'ask') line(z('正在接通', 'Connecting'), 'idle'); let me; const mine = () => W === me, calm = s => { set('rest'); if (mode === 'ask') { line(s || z('点一下光说话，或者打字', 'Tap the light to speak, or type'), 'idle'); chips.hidden = false; } else if (s) earEl.textContent = s; };
+    me = W = createTalk(liveCfg(), {
+      lang: h.lang(), device: V,
+      onReady: () => { if (!mine()) return; prefs.voice = true; h.save(); if (mode === 'ask') line(z('我在听，请说', 'I’m listening'), 'idle'); drawEar(); },
+      onState: s => { if (mine()) set(s === 'speak' ? s : s === 'connect' || ac ? 'think' : 'listen'); }, onLevel: x => orb.bump(Math.min(.5, x * 6)),
+      onText: s => { if (!mine()) return; if (mode === 'ask') { line(s); chips.hidden = true; } else { words = s; drawEar(); } },
+      onCut: () => { if (!mine()) return; cutBy = performance.now(); ac?.abort(); },  // the reader speaks into the answer
+      onDone: s => { if (!mine()) return; words = ''; spoken = true; const q = joined ? joined + (/[\p{Script=Latin}\p{Script=Cyrillic}]$/u.test(joined) ? ' ' : '，') + s : s; joined = ''; send(q); },
+      onHalf: () => { if (mine()) { h.toast(z('话筒听到了念的声音，改成念完再听。戴上耳机可以随时打断。', 'The microphone picked up the voice reading, so it now listens after each answer. With headphones you can cut in.')); drawEar(); } },
+      onMouth: e => { if (mine()) h.toast((e.kind === 'other' ? z('语音服务没有照着念，改用这台设备的声音。', 'The voice service did not read the text as it stands, so this device’s voice takes over.') : z('改用这台设备的声音来念。', 'This device’s voice takes over. ') + h.voiceWhy(e))); },
+      onEnd: why => { if (!mine()) return; W = null; live = false; words = ''; if (typeof why === 'object') return failed(why); calm(why === 'idle' ? z('好一会儿没人说话，话筒先关了。点一下光接着说。', 'Nobody has spoken for a while, so the microphone is off. Tap the light to go on.') : ''); },
     });
   }
-  // The live line did not open or broke: say why, and go on by turns.
+  // The line did not open or broke: say why, and go on with the device's own ears and voice.
   function failed(e) {
-    if (e.kind === 'mic') { const s = z('没有话筒权限。可以打字，也可以到系统设置里打开话筒。', 'No access to the microphone. You can type, or allow it in the system settings.'); chips.hidden = false; return mode === 'ask' ? line(s, 'idle') : void (earEl.textContent = s); }
-    badUntil = performance.now() + 120000; h.toast(z('实时语音没有接通，先轮流说话。', 'Live voice did not connect; taking turns for now. ') + h.aiWhy(e)); if (V.canHear()) { if (mode !== 'rest') hear(true); } else { chips.hidden = false; line(z('想问什么？可以打字', 'What would you like to ask? You can type'), 'idle'); drawEar(); }
+    if (e.kind === 'mic') { const s = z('没有话筒权限。可以打字，也可以到系统设置里打开话筒。', 'No access to the microphone. You can type, or allow it in the system settings.'); set(ac ? 'think' : 'rest'); chips.hidden = false; return mode === 'ask' ? line(s, 'idle') : void (earEl.textContent = s); }
+    badUntil = performance.now() + 120000; h.toast(z('语音服务没有接通，先用这台设备自带的语音。', 'The voice service did not connect; using this device’s own for now. ') + h.voiceWhy(e)); if (mode === 'rest') return; live = V.canHear(); if (ac) return drawEar(); if (V.canHear()) hear(true); else { set('rest'); chips.hidden = false; line(z('想问什么？可以打字', 'What would you like to ask? You can type'), 'idle'); }
   }
   // Listening while the answer stands below: the words appear under it, and each question adds to the same talk.
   function follow(auto) {
@@ -103,7 +90,7 @@ If the reader speaks another language than the one named above, answer in that l
     V.unlock();
     if (reading) { stopReading(); return open(); }
     if (mode === 'rest') return open(h.picked() || {});  // a passage that was tapped is what the question is about
-    if (T) { if (T.state() === 'speak' || T.state() === 'think') return T.cut(); mute(); set('rest'); if (mode === 'ask') { line(z('点一下光说话，或者打字', 'Tap the light to speak, or type'), 'idle'); chips.hidden = false; } return; }
+    if (W) { if (W.speaking() || ac) { W.hush(); ac?.abort(); return set('listen'); } mute(); set('rest'); if (mode === 'ask') { line(z('点一下光说话，或者打字', 'Tap the light to speak, or type'), 'idle'); chips.hidden = false; } return; }
     if (V.listening()) { if (mode === 'deck' && !words) { mute(); return set('rest'); } return V.stopListening(); }
     if (ac && !canHear()) { ac.abort(); return; }
     if (V.speaking()) V.hush(); if (canHear()) hear(); else { set('rest'); box.focus(); }
@@ -111,8 +98,8 @@ If the reader speaks another language than the one named above, answer in that l
 
   // ---------- asking ----------
   async function send(q, o = {}) {
-    q = q.trim(); if (!q) return; if (T && !o.guide) { box.value = ''; grow(); const s = T; if (about) s.tell(await screen()); if (T !== s) return; const c = liveTyped; s.cut(); c(q); return s.say(q); } if (T) mute(); clearTimeout(at); words = ''; V.stopListening(true); box.value = ''; grow(); const me = ++turn;
-    if (!o.raw) { const done = await h.command(q, { close, read, setTurn: null }); if (me !== turn) return; if (done === 'keep' && mode === 'deck') { set('rest'); return again(); } if (done) { spoken = false; if (mode !== 'rest' && done !== 'stay') close(); return; } }
+    q = q.trim(); if (!q) return; clearTimeout(at); words = ''; W ? W.hush() : V.stopListening(true); box.value = ''; grow(); const me = ++turn;
+    if (!o.raw) { const done = await h.command(q, { close, read, setTurn: null }); if (me !== turn) return; if (done === 'keep' && (mode === 'deck' || W)) { if (W && mode === 'ask') deck(); set(W ? 'listen' : 'rest'); return again(); } if (done) { spoken = false; if (mode !== 'rest' && done !== 'stay') close(); return; } }
     if (aiState() === 'none' && inPreview()) await Promise.race([previewReady, new Promise(r => setTimeout(r, 6000))]);
     const place = await h.place(q); if (me !== turn) return; if (place) { about = null; await h.goto(place); }
     const home = h.home() && !about; h.leave();
@@ -122,40 +109,40 @@ If the reader speaks another language than the one named above, answer in that l
     else if (C.key !== key) { if (C.guide !== w.id) C.guide = 0; content = `${await h.context(w.k, about || {})}\n${home ? 'The reader asked this from the opening page and has not chosen the passage above; answer the question itself.\n' : ''}Question: ${q}`; C.key = key; }
     const L = C, mine = { role: 'user', show: q, content }; L.push(mine); deck(); $('.tkh span').textContent = w.label; if (about) h.litAbout(about); set('think');
     chat.insertAdjacentHTML('beforeend', `<div class="turn"><p class="uq">${esc(q)}</p><div class="msg"><p class="dots">${z('正在想', 'Thinking')}</p></div></div>`); const el = chat.lastElementChild, out = el.lastElementChild; body.scrollTo({ top: el.offsetTop - 8 }); [...chat.querySelectorAll('.more')].forEach(x => x.remove());
-    const talkOut = spoken && V.canSpeak(); if (!talkOut) again(500); const feed = feeder(talkOut, () => my.signal.aborted || ac !== my && turn !== me); let text = '';
+    const talkOut = spoken && canSpeak(); if (!talkOut) again(500); const feed = feeder(talkOut, () => my.signal.aborted || ac !== my && turn !== me); let text = '';
     const hist = C.length > 13 ? [C[0], ...C.slice(-12)] : C;  // the first message carries the text that is being read
     try {
-      const r = await ask({ system: h.sys(!!C.guide), messages: hist.map(m => ({ role: m.role, content: m.content })), signal: my.signal, onText: x => { if (my.signal.aborted) return; text = x; out.innerHTML = h.who() + h.live(x); orb.bump(.12); feed(x); } });
+      const r = await ask({ system: h.sys(!!C.guide) + (talkOut ? '\nThis answer is read aloud as it is written. Begin with one short sentence that already says the point.' : ''), messages: hist.map(m => ({ role: m.role, content: m.content })), signal: my.signal, onText: x => { if (my.signal.aborted) return; text = x; out.innerHTML = h.who() + h.live(x); orb.bump(.12); feed(x); } });
       text = r.text + (r.truncated ? '\n\n…' : ''); L.push({ role: 'assistant', content: text }); feed(text, true);
     } catch (e) {
       const last = ac === my; if (last) ac = null;
-      if (!text) { const i = L.indexOf(mine); if (i >= 0) L.splice(i, 1); L.key = null; if (my.signal.aborted) { el.remove(); if (!last || mode !== 'deck' || V.listening()) return; if (!chat.children.length) close(); else set('rest'); return; } out.innerHTML = `<p>${esc(h.errText(e))}</p>`; if (last) { mute(); set('rest'); } return; }
-      const i = L.indexOf(mine); L.splice(i < 0 ? L.length : i + 1, 0, { role: 'assistant', content: text }); if (last) V.hush();
+      if (!text) { const i = L.indexOf(mine); if (i >= 0) L.splice(i, 1); L.key = null; if (my.signal.aborted) { el.remove(); if (W && performance.now() - cutBy < 400) joined = q; if (!last || mode !== 'deck' || W || V.listening()) return W && drawEar(); if (!chat.children.length) close(); else set('rest'); return; } out.innerHTML = `<p>${esc(h.errText(e))}</p>`; if (last) { if (W) set('listen'); else { mute(); set('rest'); } } return; }
+      const i = L.indexOf(mine); L.splice(i < 0 ? L.length : i + 1, 0, { role: 'assistant', content: text }); if (last && !W) V.hush();
     }
-    if (ac === my) ac = null; out.innerHTML = h.who() + h.md(text); h.hydrate(out); if (!ac && !V.speaking()) { if (!V.listening()) { set('rest'); again(); } else drawEar(); } more(el, text);
+    if (ac === my) ac = null; out.innerHTML = h.who() + h.md(text); h.hydrate(out); if (!ac && !M().speaking()) { if (W) set('listen'); else if (!V.listening()) { set('rest'); again(); } else drawEar(); } more(el, text);
   }
   function more(el, text) {
     const L = [...(C.guide ? [z('继续', 'Continue')] : []), z('讲简单一点', 'Simpler, please'), z('打个比方', 'Give me a comparison')];
-    el.insertAdjacentHTML('beforeend', `<div class="more">${V.canSpeak() ? `<button data-c="aloud">${spoken ? z('再说一遍', 'Say it again') : z('念给我听', 'Say it aloud')}</button>` : ''}${L.map(q => `<button data-c="q">${esc(q)}</button>`).join('')}</div>`); el.dataset.t = text;
+    el.insertAdjacentHTML('beforeend', `<div class="more">${canSpeak() ? `<button data-c="aloud">${spoken ? z('再说一遍', 'Say it again') : z('念给我听', 'Say it aloud')}</button>` : ''}${L.map(q => `<button data-c="q">${esc(q)}</button>`).join('')}</div>`); el.dataset.t = text;
   }
   // Cuts an answer into speakable sentences as it arrives. A line “>> reference” turns the page, at the moment the voice gets there.
   function feeder(aloud, dead) {
-    let pos = 0, id = 0, wait = null, moved = false, chain = Promise.resolve(), S = null; const goes = {};
+    const mouth = M(); let pos = 0, id = 0, wait = null, moved = false, chain = Promise.resolve(), S = null; const goes = {};
     const nav = r => h.follow(r).then(ok => { if (ok) { moved = true; about = null; } });
-    if (aloud) S = V.say({ lines: [], open: true, lang: h.lang(), onLine: i => { set('speak'); orb.bump(.3); if (goes[i]) nav(goes[i]); }, onEnd: () => { if (!ac && mode === 'deck') { set('rest'); again(); } else if (mode === 'deck' && ac) set('think'); if (wait) nav(wait); } });
+    if (aloud) S = mouth.say({ lines: [], open: true, lang: h.lang(), onLine: i => { set('speak'); orb.bump(.3); if (goes[i]) nav(goes[i]); }, onEnd: () => { if (!ac && mode === 'deck') { set(W ? 'listen' : 'rest'); again(); } else if (mode === 'deck' && ac) set('think'); if (wait) nav(wait); } });
     return (s, last) => { if (dead()) return;
       for (;;) { while (/\s/.test(s[pos] || '')) pos++; const rest = s.slice(pos); if (!rest) break; const nl = rest.indexOf('\n');
         if (rest[0] === '>') { if (nl < 0 && !last) break; const m = (nl < 0 ? rest : rest.slice(0, nl)).match(/^>>\s*\[*(.+?)\]*\s*$/); pos += nl < 0 ? rest.length : nl + 1; if (m) { if (aloud) wait = m[1]; else if (!moved) { moved = true; nav(m[1]); } } continue; }
-        const e = rest.match(/^[\s\S]*?(?:[。！？!?；][”’」』）)*]*|\.[”’)*]*(?=\s)|\n)/); if (!e && !last) break; const x = e ? e[0] : rest; pos += x.length;
-        if (aloud) { const i = id++; if (wait) { goes[i] = wait; wait = null; } chain = chain.then(async () => { const p = await plainText(x); if (!dead()) V.add([{ id: i, text: p }]); }); } }
-      if (last && aloud) chain.then(() => V.close());
+        const e = !id && aloud && W && rest.match(/^[^。！？!?；\n]{7,40}?[，：,:](?=[\s\S])/) || rest.match(/^[\s\S]*?(?:[。！？!?；][”’」』）)*]*|\.[”’)*]*(?=\s)|\n)/); if (!e && !last) break; const x = e ? e[0] : rest; pos += x.length;
+        if (aloud) { const i = id++, turns = !!wait; if (wait) { goes[i] = wait; wait = null; } chain = chain.then(async () => { const p = await plainText(x); if (!dead()) mouth.add([{ id: i, text: p, turn: turns }]); }); } }
+      if (last && aloud) chain.then(() => { if (!dead()) mouth.close(); });
     };
   }
   async function plainText(x) { let o = '', i = 0; for (const m of x.matchAll(/\[\[([^\]]+)\]\]/g)) { o += x.slice(i, m.index) + (await h.refName(m[1]) || ''); i = m.index + m[0].length; } return (o + x.slice(i)).replace(/^\s*(?:[-*•#]+|\d+[.)、])\s*/, '').replace(/[*_`#]/g, ''); }
   async function noKey(q, home) {
     deck(); const w = h.here(about), b = home ? null : await h.builtin(w.k, about); set('rest');
     chat.insertAdjacentHTML('beforeend', `<div class="turn"><p class="uq">${esc(q)}</p><div class="msg">${b ? `<div class="who">${z('本 App 内置的白话解读', 'Built-in explanation')} · ${esc(b.label)}</div><p>${esc(b.text)}</p>` : ''}<p class="hint">${inPreview() ? z('预览页的 AI 还没有连上，稍等几秒再问一次。', 'The preview’s AI is not connected yet. Wait a few seconds and ask again.') : z('自由提问要用 AI。填入你自己的密钥就能用，密钥只存在这台设备上。翻到经文、朗读、查词都不需要密钥。', 'Open questions need AI. Add your own key; it stays on this device. Turning to a passage, reading aloud and the dictionary work without one.')}</p>${inPreview() ? '' : `<button class="btn" data-act="aiset">${t('aikey')}</button>`}</div></div>`);
-    body.scrollTo({ top: chat.lastElementChild.offsetTop - 8 }); if (spoken && b) V.say({ lines: [{ text: b.text }], lang: h.lang(), onLine: () => set('speak'), onEnd: () => { set('rest'); again(); } }); else again();
+    body.scrollTo({ top: chat.lastElementChild.offsetTop - 8 }); if (spoken && b) M().say({ lines: [{ text: b.text }], lang: h.lang(), onLine: () => set('speak'), onEnd: () => { set(W ? 'listen' : 'rest'); again(); } }); else again();
   }
 
   // ---------- reading scripture aloud ----------
@@ -170,20 +157,20 @@ If the reader speaks another language than the one named above, answer in that l
 
   // ---------- events ----------
   const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(130, box.scrollHeight) + 'px'; form.classList.toggle('has', !!box.value.trim()); };
-  box.addEventListener('input', () => { grow(); if (!T && (live || V.listening())) { mute(); set(ac ? 'think' : V.speaking() ? 'speak' : 'rest'); line(''); } });
+  box.addEventListener('input', () => { grow(); if (live || V.listening()) { const t = W?.speaking() ? 'rest' : 0; mute(); set(t || ac ? 'think' : V.speaking() ? 'speak' : 'rest'); line(''); } });
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
-  form.addEventListener('submit', e => { e.preventDefault(); if (!box.value.trim()) return; if (!T) { mute(); spoken = false; prefs.voice = false; h.save(); } send(box.value); if (!matchMedia('(hover:hover)').matches) box.blur(); });
+  form.addEventListener('submit', e => { e.preventDefault(); if (!box.value.trim()) return; mute(); spoken = false; prefs.voice = false; h.save(); send(box.value); if (!matchMedia('(hover:hover)').matches) box.blur(); });
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-c]'); if (!b) return; e.stopPropagation(); const c = b.dataset.c; V.unlock();
-    if (c === 'close') close(); else if (c === 'mic') { if (mode === 'deck' && live) { mute(); set(ac ? 'think' : V.speaking() ? 'speak' : 'rest'); } else { prefs.voice = true; hear(); } } else if (c === 'q') { if (!T) V.hush(); send(b.textContent, { raw: 1 }); } else if (c === 'today') { if (!T) V.stopListening(true); h.today().then(a => { about = a; send(z('这一段在说什么？', 'What is this passage saying?'), { raw: 1 }); }); } else if (c === 'where') { if (!T) V.stopListening(true); send(z('我是第一次读，该从哪里读起？请推荐一处，翻到那里，说说为什么。', 'I am new to this. Where should I start? Choose one place, turn to it, and say why.'), { raw: 1 }); } else if (c === 'guide') guide(); else if (c === 'read') read(about?.k, about?.n); else if (c === 'new') { mute(); ac?.abort(); V.hush(); C = []; chat.innerHTML = ''; h.unlit(); open({ listen: false, type: 1 }); }
-    else if (c === 'life') { if (T) { line(z('说说看，我在听', 'Tell me, I’m listening'), 'idle'); chips.hidden = true; return; } V.stopListening(true); set('rest'); line(z('说说看。一两句就好，我陪你找一段来读。', 'Tell me, in a sentence or two. I will look for a passage to read with you.'), 'idle'); chips.hidden = true; if (canHear() && prefs.voice !== false) { hear(); line(z('说说看，我在听', 'Tell me, I’m listening'), 'idle'); chips.hidden = true; } else box.focus(); }
-    else if (c === 'back') { if (!T) { V.stopListening(true); set('rest'); } deck(); } else if (c === 'pause') { reading.paused = !reading.paused; V.pause(reading.paused); set(reading.paused ? 'rest' : 'speak'); drawPlay(); h.show(reading.paused ? 0 : 2500); } else if (c === 'unread') stopReading();
-    else if (c === 'aloud') { const x = b.closest('.turn').dataset.t.replace(/^\s*>>.*$/gm, ''); if (V.speaking()) { V.hush(); set('rest'); again(); return; } if (T) mute(); clearTimeout(at); V.stopListening(true); plainText(x.replace(/\n+/g, '。\n').replace(/([。！？.!?：:])。/g, '$1')).then(s => V.say({ lines: s.split('\n').map(l => ({ text: l })), lang: h.lang(), onEnd: () => { if (mode === 'deck') { set('rest'); again(); } } })); set('speak'); }
+    if (c === 'close') close(); else if (c === 'mic') { if (mode === 'deck' && live) { mute(); set(ac ? 'think' : V.speaking() ? 'speak' : 'rest'); } else { prefs.voice = true; hear(); } } else if (c === 'q') { M().hush(); send(b.textContent, { raw: 1 }); } else if (c === 'today') { V.stopListening(true); h.today().then(a => { about = a; send(z('这一段在说什么？', 'What is this passage saying?'), { raw: 1 }); }); } else if (c === 'where') { V.stopListening(true); send(z('我是第一次读，该从哪里读起？请推荐一处，翻到那里，说说为什么。', 'I am new to this. Where should I start? Choose one place, turn to it, and say why.'), { raw: 1 }); } else if (c === 'guide') guide(); else if (c === 'read') read(about?.k, about?.n); else if (c === 'new') { mute(); ac?.abort(); V.hush(); C = []; chat.innerHTML = ''; h.unlit(); open({ listen: false, type: 1 }); }
+    else if (c === 'life') { if (W) { line(z('说说看，我在听', 'Tell me, I’m listening'), 'idle'); chips.hidden = true; return; } V.stopListening(true); set('rest'); line(z('说说看。一两句就好，我陪你找一段来读。', 'Tell me, in a sentence or two. I will look for a passage to read with you.'), 'idle'); chips.hidden = true; if (canHear() && prefs.voice !== false) { hear(); line(z('说说看，我在听', 'Tell me, I’m listening'), 'idle'); chips.hidden = true; } else box.focus(); }
+    else if (c === 'back') { if (!W) { V.stopListening(true); set('rest'); } deck(); } else if (c === 'pause') { reading.paused = !reading.paused; V.pause(reading.paused); set(reading.paused ? 'rest' : 'speak'); drawPlay(); h.show(reading.paused ? 0 : 2500); } else if (c === 'unread') stopReading();
+    else if (c === 'aloud') { const x = b.closest('.turn').dataset.t.replace(/^\s*>>.*$/gm, ''); if (M().speaking()) { M().hush(); set(W ? 'listen' : 'rest'); again(); return; } clearTimeout(at); if (!W) V.stopListening(true); plainText(x.replace(/\n+/g, '。\n').replace(/([。！？.!?：:])。/g, '$1')).then(s => M().say({ lines: s.split('\n').map(l => ({ text: l })), lang: h.lang(), onEnd: () => { if (mode === 'deck') { set(W ? 'listen' : 'rest'); again(); } } })); set(W ? 'think' : 'speak'); }
   }, true);
   $('.veil').onclick = () => close(); $('.tkh').onclick = e => { if (mode === 'deck' && !e.target.closest('button')) pull.toggle(); };
-  document.addEventListener('visibilitychange', () => { if (T && document.hidden) { mute(); set('rest'); if (mode === 'ask') { line(z('点一下光说话，或者打字', 'Tap the light to speak, or type'), 'idle'); chips.hidden = false; } return; } if (mode !== 'deck' || !live) return; if (document.hidden) { clearTimeout(at); words = ''; V.stopListening(true); } else again(); });
+  document.addEventListener('visibilitychange', () => { if (W && document.hidden) { mute(); set(ac ? 'think' : 'rest'); if (mode === 'ask') { line(z('点一下光说话，或者打字', 'Tap the light to speak, or type'), 'idle'); chips.hidden = false; } return; } if (mode !== 'deck' || !live) return; if (document.hidden) { clearTimeout(at); words = ''; V.stopListening(true); } else again(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && mode !== 'rest') { e.stopImmediatePropagation(); close(); } }, true);
-  function guide() { if (T) mute(); if (C.guide && C.guide === h.here().id) { V.stopListening(true); set('rest'); return deck(); } C = []; chat.innerHTML = ''; about = null; send(h.guideLabel(), { raw: 1, guide: 1 }); }
-  const api = { open, close, read, stop: () => { stopReading(); V.hush(); }, guide: () => { spoken = false; guide(); }, dark: orb.dark, isOpen: () => mode !== 'rest', reading: () => !!reading, refresh: () => { $('.tkh span').textContent = h.here(about).label; if (!T) return; clearTimeout(told); told = setTimeout(async () => { const s = T, id = h.here().id; if (!s || id === onPage) return; onPage = id; about = null; const x = await screen(); if (T === s) s.tell('The reader has turned the page. ' + x); }, 1200); } };
+  function guide() { if (C.guide && C.guide === h.here().id) { V.stopListening(true); set('rest'); return deck(); } C = []; chat.innerHTML = ''; about = null; send(h.guideLabel(), { raw: 1, guide: 1 }); }
+  const api = { open, close, read, stop: () => { stopReading(); V.hush(); }, guide: () => { spoken = false; guide(); }, dark: orb.dark, isOpen: () => mode !== 'rest', reading: () => !!reading, refresh: () => { $('.tkh span').textContent = h.here(about).label; } };
   form.classList.toggle('deaf', !canHear()); setTimeout(() => form.classList.toggle('deaf', !canHear()), 4000); return api;
 }
