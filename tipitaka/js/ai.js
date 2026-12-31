@@ -1,18 +1,19 @@
 // AI assistant. The key is typed by the reader, kept only in this browser's localStorage and sent only to the provider chosen here.
 const KEY = 'ai';
 export const PROVIDERS = {
-  anthropic: { name: 'Anthropic (Claude)', base: 'https://api.anthropic.com', model: 'claude-opus-5-6', key: 'https://platform.claude.com/' },
-  openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: '', key: 'https://platform.openai.com/api-keys' },
   gemini: { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '', key: 'https://aistudio.google.com/apikey' },
+  openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: '', key: 'https://platform.openai.com/api-keys' },
+  qwen: { name: '千问 Qwen', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', key: 'https://bailian.console.aliyun.com/' },
   deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-flash', key: 'https://platform.deepseek.com/' },
+  anthropic: { name: 'Anthropic (Claude)', base: 'https://api.anthropic.com', model: 'claude-opus-5-6', key: 'https://platform.claude.com/' },
   openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: '', key: 'https://openrouter.ai/keys' },
   custom: { name: 'OpenAI-compatible', base: '', model: '', key: '' },
 };
 // Model names a service has withdrawn, and what stands in their place.
 const GONE = { 'deepseek-chat': 'deepseek-flash', 'deepseek-reasoner': 'deepseek-flash' };
 export function getAI() { try { const a = JSON.parse(localStorage.getItem(KEY)) || {}; if (a.provider === 'deepseek') { a.model = GONE[a.model] || a.model; if (a.base === 'https://api.deepseek.com/v1') a.base = PROVIDERS.deepseek.base; } return a; } catch { return {}; } }
-// Whose key it is, where its shape tells.
-export const keyOwner = k => /^sk-ant-/.test(k) ? 'anthropic' : /^sk-or-/.test(k) ? 'openrouter' : /^sk-(proj|svcacct)-/.test(k) ? 'openai' : /^AIza/.test(k) ? 'gemini' : /^sk-[0-9a-f]{32}$/.test(k) ? 'deepseek' : '';
+// Whose key it is, where its shape tells. DeepSeek and Qwen keys look alike, so there the reader’s own choice (p) counts.
+export const keyOwner = (k, p) => p === 'qwen' && /^sk-[0-9a-f]{32}$/.test(k) ? 'qwen' : /^sk-ant-/.test(k) ? 'anthropic' : /^sk-or-/.test(k) ? 'openrouter' : /^sk-(proj|svcacct)-/.test(k) ? 'openai' : /^AIza/.test(k) ? 'gemini' : /^sk-[0-9a-f]{32}$/.test(k) ? 'deepseek' : '';
 export function setAI(v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} }
 let sample = null;
 export const previewReady = (async () => { try { if (window.claude && claude.use) sample = await claude.use('sample'); } catch {} return !!sample; })();
@@ -33,9 +34,11 @@ async function call(a, path, o = {}) {
 export async function listModels(a) { const j = await (await call(a, a.provider === 'anthropic' ? '/v1/models' : '/models')).json(); return (j.data || []).map(m => String(m.id).replace(/^models\//, '')); }
 // Saves nothing: asks the service for one word and returns the settings that work, or throws the reason.
 export async function tryAI(a) {
-  let L = null; try { L = await listModels(a); } catch (e) { if (e.kind || e.status === 401) throw e; }
+  let L = null; try { L = await listModels(a); } catch (e) { if (e.kind || e.status === 401 && a.provider !== 'qwen') throw e; }
   if (L?.length && !L.includes(a.model) && a.provider === 'deepseek') a = { ...a, model: L.find(m => /flash/.test(m)) || L[0] };
-  await ask({ system: 'Answer with one word.', messages: [{ role: 'user', content: 'Say: ok' }], onText: () => {}, signal: AbortSignal.timeout(60000), as: a }); return a;
+  const test = a => ask({ system: 'Answer with one word.', messages: [{ role: 'user', content: 'Say: ok' }], onText: () => {}, signal: AbortSignal.timeout(60000), as: a });
+  if (a.provider === 'qwen' && a.base === PROVIDERS.qwen.base) try { await test(a); return a; } catch (e) { if (e.status !== 401 && e.status !== 403) throw e; const b = { ...a, base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' }; try { await test(b); return b; } catch { throw e; } }  // keys of the international site are refused in mainland China, and the other way round
+  await test(a); return a;
 }
 
 async function sse(res, onData) {

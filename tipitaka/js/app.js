@@ -1,13 +1,14 @@
 import { convert, SCRIPTS, SCRIPT_FONT, WORD_RE } from './pali.js';
 import { t, z, isZh, setLang, getLang, detect, LANGS, AI_LANG } from './i18n.js';
 import { ask, aiState, getAI, setAI, PROVIDERS, previewReady, inPreview, keyOwner, listModels, tryAI } from './ai.js';
+import { LIVE, liveCfg, liveWorks, tryLive } from './live.js';
 import { SOURCES } from './sources.js';
 import { NAME } from './config.js';
 import { TOPICS } from './topics.js';
 import { cover, fitCovers } from './covers.js';
 import { createCompanion } from './companion.js';
 import { atHome, showHome, leaveHome, firstTime } from './home.js';
-import { showLayer, hideLayer, layerOpen, initShell, dragDown, layout, paged, flip, topBlock, toTop, atStart, reveal, resetPage, wide, show, hide, isUp, clear } from './shell.js';
+import { showLayer, hideLayer, layerOpen, initShell, dragDown, sheet, layout, paged, flip, topBlock, toTop, atStart, reveal, resetPage, wide, show, hide, isUp, clear } from './shell.js';
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), panel = $('#panel'), bar = $('#bar');
@@ -34,7 +35,7 @@ const mem = {}; const ls = { get(k, d) { try { const v = localStorage.getItem(k)
 const ICON = { home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', down: 'M6 9l6 6 6-6', search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16.5 16.5L21 21', x: 'M6 6l12 12M18 6L6 18', mark: 'M7 4h10v16l-5-4-5 4z', note: 'M5 5h14v11h-7l-4 4v-4H5zM8.5 9h7M8.5 12.2h4.5', next: 'M9 5l7 7-7 7' };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const appName = () => z(NAME.zh.join(' · '), NAME.en.join(' · '));
-const toast = m => { const e = $('#toast'); e.textContent = m; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2200); };
+const toast = m => { const e = $('#toast'); e.textContent = m; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), Math.max(2200, m.length * 130)); };
 
 // ---------- state ----------
 const S = Object.assign({ lang: detect(), theme: 'auto', font: 'song', size: 1, layout: 'inter', script: null, vers: null, inline: false, flow: 'scroll', voice: {}, last: null, marks: [] }, ls.get('tipitaka', {}));
@@ -386,25 +387,26 @@ const theme = v => { S.theme = v; save(); applyLook(); };
 async function command(q, c) {
   const s = q.trim().replace(/[。.!！?？,，~\s]+$/, '').replace(/^(请|帮我|麻烦|那就?|please)\s*/i, ''), T = x => new RegExp(`^(?:${x})$`, 'i').test(s);
   if (T('停|停下|停止|别念了|不念了|安静|关闭|退出|好了|谢谢|stop|quiet|close|thanks|thank you')) return true;
-  if (T('(翻到|去|读)?(下|后)一?[章篇页经]|(go to )?(the )?next( chapter| page)?')) { flip(1); return true; } if (T('(翻到|去|读|回到)?(上|前)一?[章篇页经]|(go to )?(the )?(previous|last)( chapter| page)?|(go )?back')) { flip(-1); return true; }
+  if (T('(翻到|去|读)?(下|后)一?[章篇页经]|(go to )?(the )?next( chapter| page)?')) { flip(1); return 'keep'; } if (T('(翻到|去|读|回到)?(上|前)一?[章篇页经]|(go to )?(the )?(previous|last)( chapter| page)?|(go )?back')) { flip(-1); return 'keep'; }
   if (T('(给我)?(朗读|念|读)(给我听|一下|一遍|出来|吧|经文|这一?[章篇经]|整[章篇经]|这一?[章篇经]给我听)?|read( it| this)?( chapter)?( aloud| out loud| to me)*')) { c.read(); return 'stay'; }
-  if (/^(把)?字.{0,4}大|^(larger|bigger) text/i.test(s)) { size(.15); return true; } if (/^(把)?字.{0,4}小|^smaller text/i.test(s)) { size(-.15); return true; }
-  if (/^(切换?到?|换成|打开)?(深色|夜间|黑夜|暗色)(模式)?$|^dark( mode)?$/i.test(s)) { theme('dark'); return true; } if (/^(切换?到?|换成|打开)?(浅色|白天|日间|亮色)(模式)?$|^light( mode)?$/i.test(s)) { theme('light'); return true; }
+  if (/^(把)?字.{0,4}大|^(larger|bigger) text/i.test(s)) { size(.15); return 'keep'; } if (/^(把)?字.{0,4}小|^smaller text/i.test(s)) { size(-.15); return 'keep'; }
+  if (/^(切换?到?|换成|打开)?(深色|夜间|黑夜|暗色)(模式)?$|^dark( mode)?$/i.test(s)) { theme('dark'); return 'keep'; } if (/^(切换?到?|换成|打开)?(浅色|白天|日间|亮色)(模式)?$|^light( mode)?$/i.test(s)) { theme('light'); return 'keep'; }
   if (T('(加|添加|存|放)(一?个|到|进)?书签|bookmark( this)?')) { if (marked() < 0) ACT.mark(); return true; } if (T('(打开|看)?(我的)?书签|bookmarks')) { go('marks'); return true; } if (T('(打开|看)?目录|contents')) { go('nav'); return true; } if (T('(打开)?设置|settings')) { settings(); return true; }
   const f = s.match(/^(?:搜索?|搜一下|查找|search(?: for)?)\s*[“"「]?(.+?)[”"」]?$/i); if (f) { Q = { q: f[1], scope: cur.c }; go('search'); return true; }
-  const r = await spot(s); if (r && !r.rest.replace(/\||请|帮我|打开|翻到|翻开|翻|转到|跳到|带我|去|到|看一?看?|读一?读?|我想|我要|给我|吧|的|《|》|open|go to|turn to|take me to|show me|read|the|please|sutta|\s/g, '')) { await goPlace(r); toast(r.lb); return true; }
+  const r = await spot(s); if (r && !r.rest.replace(/\||请|帮我|打开|翻到|翻开|翻|转到|跳到|带我|去|到|看一?看?|读一?读?|我想|我要|给我|吧|的|《|》|open|go to|turn to|take me to|show me|read|the|please|sutta|\s/g, '')) { await goPlace(r); toast(r.lb); return 'keep'; }
   return false;
 }
 async function goPlace(r) { hideLayer(); leave(); closePanel(); if (cur.u !== r.u) await turnTo(r.u, r.seg); if (comp.isOpen() && !r.whole) lit(r.a, r.b, r.pa && [r.v, ...r.pa]); else if (r.seg) jumpSeg(r.seg); else if (comp.isOpen()) { toTop(); lit(r.a, r.b); } }
 const SPEECH = { zh: 'zh-CN', zht: 'zh-TW', en: 'en-US', th: 'th-TH', si: 'si-LK', my: 'my-MM', km: 'km-KH', lo: 'lo-LA', vi: 'vi-VN', ja: 'ja-JP', ko: 'ko-KR', hi: 'hi-IN', id: 'id-ID', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', pt: 'pt-BR', ru: 'ru-RU', it: 'it-IT' };
 let RL = [];  // what is being read aloud, piece by piece
 comp = createCompanion({
-  esc, toast, md, live, hydrate, dragDown, errText: e => errText(e), who: () => WHO(), colors: ['#b8692a', '#dda050', '#c9853f'], prefs: S.voice, save, unlit, lit: (a, e, one) => one ? litEl(RL[a]) : lit(a, e), quiet: () => { closePanel(); hideBar(); getSelection().removeAllRanges(); },
+  esc, toast, md, live, hydrate, sheet, errText: e => errText(e), who: () => WHO(), colors: ['#b8692a', '#dda050', '#c9853f'], prefs: S.voice, save, unlit, lit: (a, e, one) => one ? litEl(RL[a]) : lit(a, e), quiet: () => { closePanel(); hideBar(); getSelection().removeAllRanges(); },
   sys: g => SYS(g), lang: () => SPEECH[S.lang] || 'en-US', textLang: () => { const v = mainV(); return CO(v) ? SPEECH[S.lang === 'zht' ? 'zht' : 'zh'] : SPEECH[v] || 'en-US'; }, guideLabel: () => z('带我读这一篇', 'Guide me through this text'),
   here: a => { const k = a?.k ?? topK(); return { id: cur.u, k, label: a?.k !== undefined && !CO(mainV()) && cur.segs[k][0].includes(':') ? `${cur.name} ${segId(k).split(':').pop()}` : cur.name }; },
   litAbout: a => a.n !== undefined ? lit(a.k, a.k, [mainV(), +a.n, +a.n]) : lit(a.k, a.k), context: async (k, a) => { aiSel = a.sel || ''; aiN = +(a.n ?? topEl()?.dataset.q ?? 0); return context(k); }, guideText,
   command, place: async q => { const r = await spot(q); return r && r.u !== cur.u ? r : null; }, goto: goPlace, home: atHome, leave, today: goToday, show, hide, picked: () => !atHome() && K && { k: K.i, sel: K.sel, n: K.n }, follow: async s => { const r = await findRef(s).catch(() => null); if (!r) return false; await goPlace(r); return true; },
   refName: async s => { const r = await findRef(s).catch(() => null); return r ? title(r.d.list[r.i]) || r.lb : ''; },
+  textOf: async s => { const r = await findRef(s).catch(() => null); if (!r) return null; const p = await passage(r, 3000), d = document.createElement('div'); d.innerHTML = p.h.replace(/<\/p>/g, '\n</p>').replace(/<br>/g, '\n'); return { place: r.lb, version: vname(p.v), text: d.textContent.trim().slice(0, 4000) }; }, aiWhy: e => errText(e, { provider: (liveCfg() || {}).provider || 'custom' }).split('\n')[0],
   builtin: async (k, a) => { if (!cur.ex) return null; const n = a?.n ?? topEl()?.dataset.q; let l = null; if (n !== undefined) { for (const x of main.querySelectorAll('.r.co .lt')) if (+x.closest('p').dataset.q <= +n) l = x; } const p = n !== undefined ? l && partOf({ parts: l.dataset.ks.split(',').map(Number) }).map(x => x[1]).join('') : nearPart(k); return p && !atStart() || p && a ? { label: cur.name, text: p } : { label: cur.name, text: cur.ex.intro }; },
   lines: async (k, q0) => { const v = mainV(); if (v === 'pli') { toast(z('巴利文没有合适的朗读声音，请先在“Aa”里选一个译本', 'No suitable voice for Pali. Choose a translation under “Aa” first')); return []; } RL = [...main.querySelectorAll(`.r[data-x="${v}"] ${CO(v) ? 'p:not(.pn)' : '.s'}`)]; let a = 0; const n = q0 ?? (k === undefined && !atStart() ? topEl()?.dataset.q : undefined); if (n !== undefined) a = Math.max(0, RL.findIndex(e => +e.dataset.q >= +n)); else if (k !== undefined || !atStart()) { const q = k ?? topK(); a = RL.findIndex(e => +e.dataset.i >= q); if (a < 0) a = Math.max(0, RL.findLastIndex(e => +e.dataset.i <= q)); } return RL.map((e, i) => { const c = e.cloneNode(true); c.querySelectorAll('.tn,.nt,.lt').forEach(x => x.remove()); return { k: i, text: c.textContent.replace(/[（(][^）)]*[A-Za-zāīūṁṅñṭḍṇḷ][^）)]*[）)]/g, '') }; }).slice(a); },
   next: async () => { if (!cur.next) return false; await flip(1); return true; },
@@ -418,48 +420,83 @@ async function topicView(id) {
 }
 // Says what went wrong with the AI, in plain words, and adds the service's own words.
 const errText = (e, a = getAI()) => {
+  if (e.kind === 'auth') e = Object.assign(new Error(e.message === 'auth' ? '' : e.message), { status: e.status || 401 }); else if (e.kind === 'quota') e = Object.assign(new Error(e.message === 'quota' ? '' : e.message), { status: 429 }); else if (e.kind === 'model') e = Object.assign(new Error(e.message === 'model' ? '' : e.message), { status: 404 });
   const who = a.provider === 'custom' || !PROVIDERS[a.provider] ? z('这家 AI 服务', 'The AI service') : PROVIDERS[a.provider].name.replace(/ \(.*/, ''), k = e.kind, n = e.status, m = String(e.message || ''), told = n || !k && m ? `\n${who}${n ? ' ' + n : ''}${m ? z('：', ': ') + m : ''}` : '';
   return (e.refusal ? z('AI 没有回答这个问题，请换个问法。', 'The AI declined this question. Try wording it differently.')
     : e.name === 'TimeoutError' ? z('等了一分钟没有回答，稍后再试，或者换一个模型。', 'No answer within a minute. Try again later, or another model.')
     : k === 'key' ? z('密钥里有不该有的字符，请重新复制一次，只要密钥本身。', 'The key contains characters that cannot be part of it. Copy it again, only the key itself.')
     : k === 'address' ? z('接口地址不对，请检查。', 'The address is not valid.')
+    : k === 'header' ? z('这家服务的实时语音在网页里连不上，要用手机 App。', 'Live voice from this service cannot be reached from a web page, only from the iPhone app.')
+    : k === 'sound' ? z('这台设备的声音没有打开成功，请关掉别的正在用话筒的程序再试。', 'The sound of this device could not be started. Close other programs that use the microphone and try again.')
+    : k === 'setup' ? z(`${who} 没有接受这次连接的设置：`, `${who} did not accept the settings: `) + m
     : k === 'offline' ? z('现在没有网络。', 'There is no network connection.')
     : k === 'blocked' ? z(`网络是通的，但浏览器读不到 ${who} 的回答。多半是这家服务不允许网页直接连接，不一定是密钥的问题。可以换一家（Claude 和 Gemini 允许网页直连），或者用手机 App。`, `The network works, but the browser may not read the answer of ${who}. Most likely this service does not allow direct requests from web pages; the key may be fine. Choose another service (Claude and Gemini allow it) or use the iPhone app.`)
     : k === 'net' ? z(`连不上 ${who}。请检查网络和接口地址，稍后再试。`, `Could not reach ${who}. Check the connection and the address, then try again.`)
     : k === 'empty' ? z(`${who} 没有返回文字。请再试一次，或者换一个模型。`, `${who} returned no text. Try again, or choose another model.`)
     : n === 401 || n === 403 ? z(`${who} 没有接受这个密钥。请检查有没有复制完整，服务商有没有选对。`, `${who} did not accept this key. Check that it is complete and that the right provider is chosen.`)
     : n === 402 ? z(`${who} 账户余额不足，充值后再试。`, `The balance of the ${who} account is used up.`)
-    : n === 404 || n === 400 && /model/i.test(m) ? z('这个模型用不了，可能已经停用。请到 AI 设置里读取可用模型，另选一个。', 'This model is not available; it may have been withdrawn. List the models in AI settings and choose another.')
+    : n === 404 || n === 400 && /model/i.test(m) ? z('这个模型用不了，可能已经停用。请到 AI 设置里另选一个。', 'This model is not available; it may have been withdrawn. List the models in AI settings and choose another.')
     : n === 429 ? z('请求太多或额度用完了，稍后再试。', 'Rate limit or quota reached. Try again later.')
     : n >= 500 ? z(`${who} 那边出了问题，稍后再试。`, `${who} is having trouble. Try again later.`)
     : z('AI 服务出错了。', 'The AI service reported an error.')) + told;
 };
-function aiSettings() { openPanel({ tall: true, view: () => { const a = getAI(), p = a.provider || 'anthropic';
-  frame(`<button aria-selected="true">${t('aikey')}</button>`, `<form id="aif"><p>${t('keynote')}</p>${inPreview() ? `<p class="note">${z('这是预览页，浏览器限制它连接外部 AI 服务，所以在这里填的密钥不能用。预览里直接提问即可，会使用你登录的 Claude 账号。', 'This is a preview page and cannot connect to outside AI services, so a key entered here will not work. Just ask: the preview uses your signed-in Claude account.')}</p>` : ''}
-  <label class="fd"><span>${z('服务商', 'Provider')}</span><select name="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === p ? 'selected' : ''}>${k === 'custom' ? z('其他（OpenAI 兼容接口）', 'Other (OpenAI-compatible)') : v.name}</option>`).join('')}</select></label>
-  <label class="fd"><span>${z('密钥（API key / token）', 'API key')}</span><input name="key" type="password" autocomplete="off" spellcheck="false" value="${esc(a.key || '')}"></label>
+// What a voice conversation will be like with each service: 'live' here and now, 'app' only in the iPhone app, '' by turns.
+const voiceOf = p => p === 'custom' || !LIVE[p] ? '' : liveWorks(p) ? 'live' : p === 'qwen' ? 'app' : '';
+const brand = p => p === 'custom' ? z('其他', 'Other') : { gemini: 'Gemini', qwen: z('千问', 'Qwen'), anthropic: 'Claude' }[p] || PROVIDERS[p].name;
+const tiles = (act, L, now, note) => `<div class="pv" role="radiogroup">${L.map(p => `<button type="button" role="radio" aria-checked="${p === now}" data-act="${act}" data-p="${p}"><b>${esc(brand(p))}</b><small>${note(p)}</small></button>`).join('')}</div>`;
+const voiceNote = p => ({ live: z('可实时对话', 'Live voice'), app: z('App 里可实时对话', 'Live in the app') })[voiceOf(p)] || (p === 'custom' ? z('OpenAI 兼容', 'OpenAI-compatible') : z('轮流说话', 'Voice by turns'));
+const keyLink = u => u ? `${z('还没有密钥？在这里申请：', 'No key yet? Get one: ')}<a href="${u}" target="_blank" rel="noopener">${u.replace('https://', '')}</a>` : '';
+function aiSettings() { openPanel({ tall: true, view: () => { const a = getAI(), p = PROVIDERS[a.provider] ? a.provider : 'gemini', l = a.live || {};
+  frame(`<button aria-selected="true">${t('aikey')}</button>`, `<form id="aif"><p>${t('keynote')}</p>${inPreview() ? `<p class="note">${z('这是预览页，浏览器限制它连接外部 AI 服务，所以在这里填的密钥不能用，也不能实时语音对话。预览里直接提问即可，会使用你登录的 Claude 账号。', 'This is a preview page and cannot connect to outside AI services, so a key entered here will not work and there is no live voice. Just ask: the preview uses your signed-in Claude account.')}</p>` : ''}
+  <div class="fd"><span>${z('一、选一家 AI', '1. Choose an AI service')}</span><div id="pvs">${tiles('prov', Object.keys(PROVIDERS), p, voiceNote)}</div></div><input type="hidden" name="provider" value="${p}">
+  <label class="fd"><span>${z('二、贴上你的密钥', '2. Paste your key')}</span><input name="key" type="password" autocomplete="off" spellcheck="false" value="${esc(a.key || '')}"></label><p class="hint" id="keylink"></p>
+  <div class="btns"><button class="btn">${z('三、保存并试一次', '3. Save and test')}</button>${a.key || l.key ? `<button type="button" class="btn s2" data-act="aidel">${z('删除密钥', 'Delete the key')}</button>` : ''}</div><p class="note" id="aist" role="status" hidden></p>
+  <div class="fd" id="lv"></div>
   <div class="fd" id="mdl"><span id="mdlt">${z('模型（点一下就选中）', 'Model (tap to choose)')}</span><input id="mdq" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${z('找模型', 'Find a model')}" aria-label="${z('找模型', 'Find a model')}" hidden><div id="mdr" role="radiogroup" aria-labelledby="mdlt"></div><p class="hint" id="mds" role="status"></p><button type="button" class="btn s2" data-act="models" hidden>${z('读取可用模型', 'List available models')}</button></div>
   <details class="g" id="mdx"><summary><span style="font-family:var(--ui);font-size:16px">${z('手动填写', 'Enter by hand')}</span></summary><label class="fd"><span>${z('模型名称', 'Model name')}</span><input name="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.model || PROVIDERS[p].model)}"></label>
-  <label class="fd"><span>${z('接口地址（一般不用改）', 'Base URL (usually leave as is)')}</span><input name="base" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.base || PROVIDERS[p].base)}"></label></details><p class="hint" id="keylink"></p>
-  <p class="note" id="aist" role="status" hidden></p><div class="btns"><button class="btn">${z('保存并试一次', 'Save and test')}</button>${a.key ? `<button type="button" class="btn s2" data-act="aidel">${z('删除密钥', 'Delete the key')}</button>` : ''}</div></form>`);
-  const f = $('#aif'), link = () => { const u = PROVIDERS[f.provider.value].key; $('#keylink').innerHTML = u ? `${z('在这里申请密钥：', 'Get a key: ')}<a href="${u}" target="_blank" rel="noopener">${u.replace('https://', '')}</a>` : ''; }; link();
+  <label class="fd"><span>${z('接口地址（一般不用改）', 'Base URL (usually leave as is)')}</span><input name="base" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(a.base || PROVIDERS[p].base)}"></label></details></form>`);
+  const f = $('#aif'), link = () => { $('#keylink').innerHTML = keyLink(PROVIDERS[f.provider.value].key); }; link();
+  LV = { off: !!l.off, own: !!l.key, provider: LIVE[l.provider] ? l.provider : 'gemini', key: l.key || '', model: l.model || '', base: l.base || '' }; drawVoice();
   MD = null; f.provider.onchange = () => {
-    const v = PROVIDERS[f.provider.value], now = f.provider.value, k = cleanKey(f), o = keyOwner(k); f.base.value = v.base; f.model.value = v.model; MD = null;
+    const v = PROVIDERS[f.provider.value], now = f.provider.value, k = cleanKey(f), o = keyOwner(k, now); f.base.value = v.base; f.model.value = v.model; MD = null; $('#aist').hidden = true;
+    for (const b of $('#pvs').querySelectorAll('[data-p]')) b.setAttribute('aria-checked', b.dataset.p === now);
     if (now === a.provider) { f.key.value = a.key || ''; f.model.value = a.model || v.model; f.base.value = a.base || v.base; } else if (k && (k === a.key || o && o !== now)) f.key.value = '';  // a key goes only to the service it belongs to
-    link(); $('#mdx').open = now === 'custom'; offer();
+    if (!LV.own) { LV.model = now === a.provider ? l.model || '' : ''; LV.base = now === a.provider ? l.base || '' : ''; } link(); drawVoice(); $('#mdx').open = now === 'custom'; offer();
   };
-  f.key.onchange = () => { const k = keyOwner(cleanKey(f)); if (k && k !== f.provider.value && f.provider.value !== 'custom') { const v = f.key.value; f.provider.value = k; f.provider.onchange(); f.key.value = v; } MD = null; offer(); };
+  f.key.onchange = () => { const k = keyOwner(cleanKey(f), f.provider.value); if (k && k !== f.provider.value && f.provider.value !== 'custom') { const v = f.key.value; f.provider.value = k; f.provider.onchange(); f.key.value = v; } MD = null; offer(); };
   f.key.onpaste = () => setTimeout(() => f.isConnected && f.key.onchange());
   f.base.onchange = () => { MD = null; offer(); }; f.model.onchange = () => drawModels(); $('#mdq').oninput = () => drawModels(); offer();
   f.onsubmit = async e => {
-    e.preventDefault(); if (!cleanKey(f)) return aiSay(z('请先填密钥', 'Enter a key first')); if (!f.model.value.trim() && !MD) await showModels(); const v = formAI(f); if (!v.model) return aiSay(z('请先在上面选一个模型', 'Choose a model above first'));
-    setAI(v); if (inPreview()) { toast(z('已保存在这台设备上', 'Saved on this device')); return closePanel(); }
-    const b = f.querySelector('.btns .btn'); b.disabled = true; aiSay(z('已保存在这台设备上，正在试一次……', 'Saved on this device. Testing…'));
-    try { const w = await tryAI(v); setAI(w); if (!f.isConnected) return; f.model.value = w.model; drawModels(); aiSay(z(`连上了，可以提问了。模型：${w.model}`, `It works. You can ask now. Model: ${w.model}`)); } catch (x) { if (f.isConnected) aiSay(errText(x, v)); } finally { b.disabled = false; }
+    e.preventDefault(); readVoice(); const only = !cleanKey(f) && LV.own && LV.key; if (!cleanKey(f) && !only) return aiSay(z('请先填密钥', 'Enter a key first')); const b = f.querySelector('.btns .btn'); if (b.disabled) return; b.disabled = true;
+    try {
+      if (!only && !f.model.value.trim() && !MD) { aiSay(z('正在读取能用的模型……', 'Reading the available models…')); await showModels(); if (!f.isConnected) return; }
+      if (!only && !f.model.value.trim() && MD?.length) { f.model.value = pickModel(f.provider.value, MD); drawModels(); }
+      const v = formAI(f); if (!only && !v.model) return aiSay($('#mds').textContent || z('请先选一个模型', 'Choose a model first')); if (LV.own && LV.key && LV.provider === 'custom' && !LV.base.trim()) return aiSay(z('实时语音请填上地址', 'Enter the address of the live voice service'));
+      setAI(v); if (inPreview()) { toast(z('已保存在这台设备上', 'Saved on this device')); return closePanel(); }
+      aiSay(z('已保存在这台设备上，正在试一次……', 'Saved on this device. Testing…')); let said = '', w = v;
+      if (!only) try { w = await tryAI(v); setAI({ ...w, live: v.live }); if (!f.isConnected) return; f.model.value = w.model; f.base.value = w.base; drawModels(); said = z(`连上了，可以提问了。模型：${w.model}`, `It works. You can ask now. Model: ${w.model}`); } catch (x) { if (f.isConnected) aiSay(errText(x, v)); return; }
+      const c = liveCfg({ ...w, live: v.live }); if (c && liveWorks(c.provider)) { aiSay(said + z('\n正在试实时语音……', '\nTesting live voice…')); try { const r = await tryLive(c), n = { ...v.live, model: r.model, base: r.base }; setAI({ ...w, live: n }); if (!f.isConnected) return; Object.assign(LV, { model: r.model, base: r.base }); drawVoice(); said += z('\n实时语音也通了。点一下光就能边看边聊。', '\nLive voice works too. Tap the light and talk while you read.'); } catch (x) { said += z('\n实时语音没有接通，说话时先轮流来。', '\nLive voice did not connect; you will take turns instead. ') + errText(x, { provider: c.provider }); } }
+      else if (voiceOf(w.provider) !== 'live') said += z('\n点一下光就能说话：听你说完，再把回答念出来。', '\nTap the light to talk: it listens, then reads the answer aloud.'); if (f.isConnected) aiSay(said.trim());
+    } finally { b.disabled = false; }
   };
 } }); }
-const cleanKey = f => f.key.value = f.key.value.replace(/\s+/g, ''), formAI = f => ({ provider: f.provider.value, key: cleanKey(f), model: f.model.value.trim(), base: f.base.value.trim() });
+// How talking works with the chosen service, and, where it has no live voice of its own, a place for one that has.
+let LV = null;
+function readVoice() { const f = $('#aif'); if (!f?.lkey) return; LV.key = f.lkey.value.replace(/\s+/g, ''); if (f.lbase) LV.base = f.lbase.value.trim(); if (f.lmodel) LV.model = f.lmodel.value.trim(); }
+function drawVoice() {
+  const f = $('#aif'), p = f.provider.value, v = voiceOf(p), has = v === 'live' || LV.own, who = brand(LV.own ? LV.provider : p), L = Object.keys(LIVE);
+  $('#lv').innerHTML = `<span>${z('怎样说话', 'How to talk')}</span>${has ? `<div class="seg"><button type="button" aria-pressed="${!LV.off}" data-act="lvon">${z('实时对话', 'Live')}</button><button type="button" aria-pressed="${LV.off}" data-act="lvoff">${z('轮流说话', 'By turns')}</button></div>` : ''}<p class="hint">${has && !LV.off ? z(`像打电话一样，随时可以插话。对话时，你的声音会直接发给${LV.own && LV.provider === 'custom' ? '你填的服务' : LV.own ? brand(LV.provider).replace(/^[A-Z].*/, ' $&') : who.replace(/^[A-Z].*/, ' $&')}，按它的语音价格从你的账户扣费。`, `Like a phone call: you can cut in at any time. While you talk, your voice goes straight to ${LV.own && LV.provider === 'custom' ? 'the service you entered' : who} and is charged to your account at its voice price.`)
+    : v === 'app' ? z('千问的实时对话在网页里连不上，要用手机 App。在这里会轮流说话：听你说完，再把回答念出来。', 'Qwen’s live voice cannot be reached from a web page, only from the iPhone app. Here you take turns: it listens, then reads the answer aloud.')
+    : has ? z('听你说完，再把回答念出来。', 'It listens until you finish, then reads the answer aloud.') : z(`${p === 'custom' ? '这家服务' : brand(p) + ' '}没有实时语音，会轮流说话：听你说完，再把回答念出来。`, `${p === 'custom' ? 'This service' : brand(p)} has no live voice here, so you take turns: it listens, then reads the answer aloud.`)}</p>
+  ${v === 'live' && !LV.own ? '' : LV.own ? `<div class="own"><span>${z('实时语音用这一家', 'Live voice from')}</span>${tiles('lprov', L, LV.provider, q => q === 'custom' ? z('OpenAI Realtime 格式', 'OpenAI Realtime format') : voiceNote(q))}<label class="fd"><span>${z('它的密钥', 'Its key')}</span><input name="lkey" type="password" autocomplete="off" spellcheck="false" value="${esc(LV.key)}"></label>${LV.provider === 'custom' ? `<label class="fd"><span>${z('地址（wss:// 开头）', 'Address (starts with wss://)')}</span><input name="lbase" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://…/v1/realtime" value="${esc(LV.base)}"></label><label class="fd"><span>${z('模型名称', 'Model name')}</span><input name="lmodel" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(LV.model)}"></label><p class="hint">${z('只对采用 OpenAI Realtime 格式的服务有效。', 'Only for services that follow the OpenAI Realtime format.')}</p>` : `<p class="hint">${keyLink(PROVIDERS[LV.provider].key)}</p>`}<button type="button" class="btn s2" data-act="lvown">${z('不另外接了', 'Remove this service')}</button></div>`
+    : `<button type="button" class="btn s2" data-act="lvown">${z('另外接一家实时语音', 'Add a live voice service')}</button>`}`;
+}
+const pickModel = (p, L) => L.find(m => m === PROVIDERS[p].model) || (p === 'gemini' ? L.filter(m => /^gemini-[\d.]+-flash$/.test(m)).sort((a, b) => parseFloat(b.slice(7)) - parseFloat(a.slice(7)))[0] : p === 'openai' ? L.filter(m => /^gpt-[\d.]+$/.test(m)).sort((a, b) => parseFloat(b.slice(4)) - parseFloat(a.slice(4)))[0] : p === 'qwen' ? L.find(m => /^qwen.*plus$/.test(m)) : '') || (L.length === 1 ? L[0] : '');
+const cleanKey = f => f.key.value = f.key.value.replace(/\s+/g, '');
+const formAI = f => { readVoice(); const l = LV.own && LV.key ? { provider: LV.provider, key: LV.key, model: LV.model, base: LV.base } : { model: LV.own ? '' : LV.model, base: LV.own ? '' : LV.base }; if (LV.off) l.off = 1; return { provider: f.provider.value, key: cleanKey(f), model: f.model.value.trim(), base: f.base.value.trim(), live: l }; };
 const aiSay = m => { const p = $('#aist'); if (!p) return; p.textContent = m; p.hidden = false; p.scrollIntoView({ block: 'nearest' }); };
+// Live or by turns: takes effect at once where a key is already saved.
+function setVoice(off) { readVoice(); LV.off = off; const a = getAI(); if (a.key || a.live?.key) { const l = { ...a.live }; off ? l.off = 1 : delete l.off; setAI({ ...a, live: l }); } drawVoice(); }
 // The models stand in the page as rows; a tap chooses one. MD: the names the service gave, or null while they are not known.
 let MD = null, mdrun = 0, mdall = false;
 const mdSay = m => { const p = $('#mds'); if (p) p.textContent = m; };
@@ -470,11 +507,11 @@ function drawModels() {
 }
 function chooseModel(m) {
   const f = $('#aif'), a = getAI(); f.model.value = m; for (const b of f.querySelectorAll('.md[data-m]')) b.setAttribute('aria-checked', b.dataset.m === m); $('#aist').hidden = true;
-  if (a.key && a.key === cleanKey(f) && a.provider === f.provider.value) { setAI({ ...a, model: m }); mdSay(z(`已换成 ${m}`, `Now using ${m}`)); } else mdSay(z(`选了 ${m}。点下面的“保存并试一次”。`, `${m} chosen. Now tap “Save and test” below.`));
+  if (a.key && a.key === cleanKey(f) && a.provider === f.provider.value) { setAI({ ...a, model: m }); mdSay(z(`已换成 ${m}`, `Now using ${m}`)); } else mdSay(z(`选了 ${m}。点“保存并试一次”。`, `${m} chosen. Now tap “Save and test”.`));
 }
 // Reads the list at once when it is clear whose key it is; otherwise there is a button for it.
 function offer() {
-  const f = $('#aif'), k = cleanKey(f), p = f.provider.value, o = keyOwner(k), b = $('[data-act=models]', f), sure = k && f.base.value.trim() && (o ? o === p || p === 'custom' : k === getAI().key && p === getAI().provider || ['openai', 'deepseek', 'custom'].includes(p)); mdrun++; mdall = false; $('#mdq').value = ''; drawModels();
+  const f = $('#aif'), k = cleanKey(f), p = f.provider.value, o = keyOwner(k, p), b = $('[data-act=models]', f), sure = k && f.base.value.trim() && (o ? o === p || p === 'custom' : k === getAI().key && p === getAI().provider || ['openai', 'deepseek', 'qwen', 'custom'].includes(p)); mdrun++; mdall = false; $('#mdq').value = ''; drawModels();
   b.hidden = !k || sure || inPreview(); mdSay(k || inPreview() ? '' : z('填好密钥，这里会列出能用的模型。', 'Once the key is entered, the available models are listed here.')); if (sure && !inPreview()) showModels();
 }
 async function showModels() {
@@ -482,9 +519,9 @@ async function showModels() {
   try {
     const all = await listModels(v); if (my !== mdrun || !f.isConnected) return; const talk = all.filter(m => !/embed|whisper|tts|dall-e|image|moderation|audio|realtime|transcribe|sora|veo|lyria|aqa/i.test(m)), L = talk.length ? talk : all;
     if (!L.length) { $('#mdx').open = true; return mdSay(z('这家服务没有列出模型，请在下面手动填写。', 'The service lists no models. Enter the name by hand below.')); }
-    MD = L; const was = f.model.value.trim(), rec = PROVIDERS[v.provider].model, saved = getAI(); let now = L.includes(was) ? was : L.includes(rec) ? rec : v.provider === 'deepseek' ? L.find(m => /flash/.test(m)) || L[0] : L.length === 1 ? L[0] : ''; f.model.value = now; drawModels();
+    MD = L; const was = f.model.value.trim(), rec = PROVIDERS[v.provider].model, saved = getAI(); let now = L.includes(was) ? was : L.includes(rec) ? rec : v.provider === 'deepseek' ? L.find(m => /flash/.test(m)) || L[0] : pickModel(v.provider, L) || ''; f.model.value = now; drawModels();
     mdSay(now && was && now !== was ? z(`原来的 ${was} 已经不能用，换成了 ${now}，也可以点别的。`, `${was} is no longer available; ${now} is chosen instead. Tap another to change.`) : now ? z(`有 ${L.length} 个能用，现在选的是 ${now}。`, `${L.length} available. Chosen: ${now}.`) : z(`有 ${L.length} 个能用，点一个选中。`, `${L.length} available. Tap one to choose it.`));
-    if (now && now !== was && saved.key === v.key && saved.provider === v.provider) setAI({ ...saved, model: now });
+    if (now && now !== was && was && saved.key === v.key && saved.provider === v.provider) setAI({ ...saved, model: now });
   } catch (x) { if (my !== mdrun || !f.isConnected) return; mdSay(errText(x, v)); b.hidden = false; }
 }
 
@@ -534,7 +571,7 @@ const sources = () => page(t('sources'), `<div class="prose">${isZh() ? hans(SOU
 function hideBar() { bar.hidden = true; }
 let booking = 0; const openBook = () => { leave(); ACT.unlayer(); };
 const ACT = {
-  reload: () => location.reload(), close: closePanel, unlayer: () => { hideLayer(); try { history.replaceState(null, '', atHome() ? location.pathname + location.search : '#' + to(cur.u)); } catch {} }, settings, aiset: () => { if (comp.isOpen()) comp.close(); aiSettings(); }, models: showModels, model: b => chooseModel(b.dataset.m), modelall: () => { mdall = true; drawModels(); }, pback: () => openPanel(P.back), aidel: () => { setAI(null); toast(z('密钥已删除', 'Key deleted')); closePanel(); },
+  reload: () => location.reload(), close: closePanel, unlayer: () => { hideLayer(); try { history.replaceState(null, '', atHome() ? location.pathname + location.search : '#' + to(cur.u)); } catch {} }, settings, aiset: () => { if (comp.isOpen()) comp.close(); aiSettings(); }, models: showModels, model: b => chooseModel(b.dataset.m), modelall: () => { mdall = true; drawModels(); }, pback: () => openPanel(P.back), prov: b => { const f = $('#aif'); f.provider.value = b.dataset.p; f.provider.onchange(); }, lprov: b => { readVoice(); if (LV.provider !== b.dataset.p) Object.assign(LV, { provider: b.dataset.p, key: '', model: '', base: '' }); drawVoice(); }, lvon: () => setVoice(false), lvoff: () => setVoice(true), lvown: () => { readVoice(); LV.own = !LV.own; if (!LV.own) Object.assign(LV, { key: '', model: '', base: '' }); LV.off = false; drawVoice(); }, aidel: () => { setAI(null); toast(z('密钥已删除', 'Key deleted')); closePanel(); },
   tell: () => { comp.open({ listen: false }); document.querySelector('[data-c=life]')?.click(); }, expl: () => { S.inline = !S.inline; save(); rerender(); },
   plain: b => { const ks = b.dataset.ks.split(',').map(Number), k = ks[0]; const el = b.closest('.co p'); mark(k, null, el); const f = () => openPanel({ i: k, tab: 'plain', parts: ks, txt: el?.textContent, el }); pick({ i: k, n: el?.dataset.q, open: f }); f(); }, intro: () => openPanel({ view: () => frame(`<button aria-selected="true">${hans('导读')}</button>`, `<div class="card"><h3>${esc(cur.ex.title)}</h3><p>${esc(cur.ex.intro)}</p><p class="hint">${hans('本 App 编写，不是经文。')}</p></div>`, `<div class="pf"><button data-act="readall">${z('读给我听', 'Read it to me')}</button></div>`) }), readall: () => { closePanel(); comp.read(0); },
   readhere: () => { const k = P.i, n = P.el?.dataset.q; closePanel(); comp.read(k, n); },

@@ -13,21 +13,22 @@ function finish(err) { if (!ear) return; const e = ear, s = heard(); clearTimeou
 function wire(d) {
   d.onPartial(({ text }) => { if (!ear) return; ear.part = text; ear.onText?.(heard()); quiet(2600); });
   d.onFinal(({ text }) => { if (!ear) return; ear.said = (ear.said + ' ' + text).trim(); ear.part = ''; ear.onText?.(heard()); quiet(1500); });
-  d.onState(({ state }) => { if (state === 'idle' && ear?.live) finish(); else if (state === 'listening' && ear) { ear.live = true; ear.onReady?.(); quiet(9000); } });
+  d.onState(({ state }) => { if (state === 'idle' && ear?.live) finish(); else if (state === 'listening' && ear) { ear.live = true; ear.onReady?.(); quiet(ear.wait || 9000); } });
 }
-// Must be called straight from a tap. Ends by itself after a pause; onDone gets everything that was said.
+// Ends by itself after a pause; onDone gets everything that was said. wait: how long to wait for the first word. auto: it was not started by a tap,
+// which some browsers do not allow, so a refusal then says nothing about later taps.
 export function listen(o) {
   hush(); if (ear) stopListening(true); ear = { said: '', part: '', ...o };
-  if (D) { const me = ear; me.stop = () => D.stop().then(() => ear === me && finish()).catch(() => ear === me && finish()); D.start().catch(e => { if (ear !== me) return; if (e?.code === 'not_granted') noEar = true; finish(e?.code || 'error'); }); return true; }
+  if (D) { const me = ear; me.stop = () => D.stop().then(() => ear === me && finish()).catch(() => ear === me && finish()); D.start().catch(e => { if (ear !== me) return; if (e?.code === 'not_granted' && !me.auto) noEar = true; finish(e?.code || 'error'); }); return true; }
   if (hosted || !Rec) { ear = null; return false; }
   const r = new Rec(), me = ear; r.lang = o.lang || navigator.language; r.interimResults = true; r.continuous = true; let bad = null;
-  r.onstart = () => { if (ear === me) { me.onReady?.(); quiet(9000); } };
+  r.onstart = () => { if (ear === me) { me.onReady?.(); quiet(me.wait || 9000); } };
   r.onresult = e => { if (ear !== me) return; me.said = [...e.results].filter(x => x.isFinal).map(x => x[0].transcript).join(' '); me.part = [...e.results].filter(x => !x.isFinal).map(x => x[0].transcript).join(' '); me.onText?.(heard()); quiet(me.part ? 2600 : 1300); };
-  r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { noEar = true; bad = 'not_granted'; } else if (e.error !== 'no-speech' && e.error !== 'aborted') bad = e.error; };
-  r.onend = () => { if (ear === me) finish(bad); }; me.stop = () => { try { r.stop(); } catch { finish(); } };
+  r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { if (!me.auto) noEar = true; bad = 'not_granted'; } else if (e.error !== 'no-speech' && e.error !== 'aborted') bad = e.error; };
+  r.onend = () => { if (ear === me) finish(bad); }; me.stop = () => { try { r.stop(); } catch { finish(); } }; me.drop = () => { try { r.abort ? r.abort() : r.stop(); } catch {} };
   try { r.start(); } catch { ear = null; return false; } return true;
 }
-export function stopListening(drop) { if (!ear) return; const e = ear; if (drop) { clearTimeout(e.timer); ear = null; } e.stop?.(); }
+export function stopListening(drop) { if (!ear) return; const e = ear; if (drop) { clearTimeout(e.timer); ear = null; } (drop && e.drop || e.stop)?.(); }
 export const listening = () => !!ear;
 
 // ---------- speaking ----------

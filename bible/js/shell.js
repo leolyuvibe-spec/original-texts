@@ -12,6 +12,23 @@ export function dragDown(el, body, done) {
   el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
 }
 
+// ---------- the sheet of the talk: half the screen; pulled up it fills it, pushed down it goes away ----------
+// It is as high as --dk, and the light above it follows the same value.
+export function sheet(el, body, o) {
+  let y0 = 0, x0 = 0, dy = 0, on = 0, t0 = 0, full = false; const half = () => Math.round(innerHeight * .5), all = () => innerHeight - 96, high = v => root.style.setProperty('--dk', v + 'px');
+  const to = f => { full = f; document.body.classList.toggle('dfull', f); high(f ? all() : half()); root.style.setProperty('--dkh', half() + 'px'); };
+  el.addEventListener('touchstart', e => { on = 0; if (!o.active() || wide() || e.touches.length > 1 || e.target.closest('textarea')) return; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; t0 = e.timeStamp; on = 1; }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (!on) return; dy = e.touches[0].clientY - y0; const dx = Math.abs(e.touches[0].clientX - x0);
+    if (on === 1) { if (Math.abs(dy) < 8 && dx < 10) return; if (dx > Math.abs(dy) || body.contains(e.target) && (dy > 0 ? body.scrollTop > 0 : full) || full && dy < 0) { on = 0; return; } on = 2; root.classList.add('pull'); }
+    e.preventDefault(); if (full || dy < 0) high(Math.min(all(), (full ? all() : half()) - dy)); else el.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = e => { if (on !== 2) { on = 0; return; } on = 0; root.classList.remove('pull'); const v = dy / (e.timeStamp - t0);
+    if (full) { if (dy > innerHeight * .5) { el.style.transform = ''; o.close(); } else to(!(dy > 80 || v > .6)); } else if (dy < 0) to(dy < -60 || v < -.5); else if (dy > 110 || v > .6) { el.style.transform = 'translateY(105%)'; setTimeout(() => { o.close(); el.style.transform = ''; }, calm() ? 0 : 220); } else el.style.transform = ''; };
+  el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  return { half: () => to(false), toggle: () => to(!full), fit: () => to(full) };
+}
+
 // ---------- the layer over the reader ----------
 const layer = $('#layer');
 export const layerOpen = () => !layer.hidden;
@@ -36,7 +53,7 @@ export function reveal(e, now) {
   if (!e) return; if (paged()) return turn(pageOf(e), now); const r = e.getBoundingClientRect(), free = innerHeight - covered(), y = r.height > free * .7 || free < 420 ? 44 : 36 + (free - 36 - r.height) * .36; lock = performance.now() + 900;
   if (now !== 'if' || r.top < 24 || r.bottom > free) scrollTo({ top: Math.max(0, scrollY + r.top - y), behavior: now === true || calm() ? 'instant' : 'smooth' });
 }
-export const covered = () => { const b = document.body.classList; if (wide()) return 120; return b.contains('deck') ? $('.tk').offsetHeight : b.contains('pan') ? $('#panel').offsetHeight : b.contains('up') || b.contains('reading') ? 150 : 48; };
+export const covered = () => { const b = document.body.classList; if (wide()) return 120; return b.contains('deck') ? $('.tk').offsetHeight + 76 : b.contains('pan') ? $('#panel').offsetHeight : b.contains('up') || b.contains('reading') ? 150 : 48; };
 
 // ---------- the light and the buttons ----------
 // They stay out of sight while reading. A tap on the page brings them up from the bottom; reading on sends them away.
