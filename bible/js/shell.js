@@ -12,6 +12,27 @@ export function dragDown(el, body, done) {
   el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
 }
 
+// ---------- the sheet for words, verses and settings ----------
+// It opens over the lower half at most. If there is more in it, pulling it up shows more; pushing it down brings back the half, then closes it.
+export function halfSheet(el, inner, done) {
+  let y0 = 0, x0 = 0, dy = 0, on = 0, t0 = 0, h0 = 0, full = false; const body = () => el.querySelector(inner), more = () => { const b = body(); return !!b && b.scrollHeight > b.clientHeight + 1; };
+  const to = f => { full = f; el.style.maxHeight = ''; el.classList.toggle('full', f); };
+  el.addEventListener('touchstart', e => { on = 0; if (wide() || e.touches.length > 1 || e.target.closest('input,select,textarea')) return; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; t0 = e.timeStamp; h0 = el.offsetHeight; on = 1; }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (!on) return; dy = e.touches[0].clientY - y0; const dx = Math.abs(e.touches[0].clientX - x0), b = body();
+    if (on === 1) { if (Math.abs(dy) < 8 && dx < 10) return; if (dx > Math.abs(dy) || dy < 0 && (full || !more()) || dy > 0 && b?.contains(e.target) && b.scrollTop > 0) { on = 0; return; } on = 2; el.style.transition = 'none'; }
+    e.preventDefault(); if (full || dy < 0) { el.style.transform = ''; el.style.maxHeight = h0 - dy + 'px'; } else { el.style.maxHeight = ''; el.style.transform = `translateY(${dy}px)`; }
+  }, { passive: false });
+  const end = e => { if (on !== 2) { on = 0; return; } on = 0; el.style.transition = ''; const v = dy / (e.timeStamp - t0), gone = () => { el.style.transform = 'translateY(105%)'; setTimeout(() => { done(); el.style.transform = ''; }, calm() ? 0 : 220); };
+    if (full) { if (dy > innerHeight * .5) gone(); else to(!(dy > 80 || v > .6)); } else if (dy < 0) to(dy < -50 || v < -.5); else if (dy > 110 || v > .6) gone(); else el.style.transform = ''; };
+  el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  el.addEventListener('click', e => { if (!wide() && e.target.closest('.ph') && !e.target.closest('button') && (full || more())) to(!full); });
+  // Writing needs room above the keyboard.
+  const seen = () => { const a = document.activeElement, b = body(); if (!b?.contains(a) || !typing(a)) return; const r = a.getBoundingClientRect(), q = b.getBoundingClientRect(); if (r.bottom > q.bottom - 12 || r.top < q.top + 12) b.scrollTop += r.top - q.top - Math.max(12, (q.height - r.height) / 2); }, typing = a => a.matches('textarea,input:not([type=range],[type=checkbox],[type=radio],[type=hidden])');
+  el.addEventListener('focusin', e => { if (typing(e.target)) { if (!wide()) to(true); setTimeout(seen, 380); } }); window.visualViewport?.addEventListener('resize', () => setTimeout(seen, 60));
+  return { half: () => to(false) };
+}
+
 // ---------- the sheet of the talk: half the screen; pulled up it fills it, pushed down it goes away ----------
 // It is as high as --dk, and the light above it follows the same value.
 export function sheet(el, body, o) {

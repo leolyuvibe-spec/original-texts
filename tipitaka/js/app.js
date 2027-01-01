@@ -8,7 +8,7 @@ import { TOPICS } from './topics.js';
 import { cover, fitCovers } from './covers.js';
 import { createCompanion } from './companion.js';
 import { atHome, showHome, leaveHome, firstTime } from './home.js';
-import { showLayer, hideLayer, layerOpen, initShell, dragDown, sheet, layout, paged, flip, topBlock, toTop, atStart, reveal, resetPage, wide, show, hide, isUp, clear } from './shell.js';
+import { showLayer, hideLayer, layerOpen, initShell, dragDown, halfSheet, sheet, layout, paged, flip, topBlock, toTop, atStart, reveal, resetPage, wide, show, hide, isUp, clear } from './shell.js';
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), panel = $('#panel'), bar = $('#bar');
@@ -276,9 +276,9 @@ function pick(p, el) {
 function unpick() { K = null; $('#gl').hidden = true; $('#dock .nt1')?.classList.remove('on'); mark(NaN); }
 
 // ---------- the sheet ----------
-let P = null;
-function openPanel(o) { P = o; panel.hidden = false; panel.classList.toggle('tall', !!o.tall); document.body.classList.add('pan'); drawPanel(); if (o.i !== undefined && !wide()) setTimeout(() => P === o && reveal(o.el || spotOf(o.i), 'if'), 60); }
-function closePanel() { panel.hidden = true; P = null; document.body.classList.remove('pan'); }
+let P = null, halfPanel = null;
+function openPanel(o) { P = o; panel.hidden = false; document.body.classList.add('pan'); drawPanel(); if (o.i !== undefined && !wide()) setTimeout(() => P === o && reveal(o.el || spotOf(o.i), 'if'), 60); }
+function closePanel() { panel.hidden = true; halfPanel?.half(); P = null; document.body.classList.remove('pan'); }
 const frame = (tabs, body, foot = '') => { const y = $('.pb', panel)?.scrollTop, same = panel.dataset.k === (P?.key || ''); panel.dataset.k = P?.key || ''; panel.innerHTML = `<div class="ph"><i class="grab"></i><div class="tabs" role="tablist">${tabs}</div><button class="x" data-act="close" aria-label="${t('close')}">${ic('x')}</button></div><div class="pb">${body}</div>${foot}`; if (same && P?.key) $('.pb', panel).scrollTop = y; };
 const askBar = () => `<div class="pf"><button data-act="readhere">${z('从这里读给我听', 'Read aloud from here')}</button></div>`;
 const segText = (v, k) => { if (!cur?.D[v]) return ''; if (v === 'pli') return cur.segs[k]?.[2] || ''; if (CO(v)) { const L = (cur.Z[v] || []).filter(x => x.kd !== 'h' && !PN.test(x.x)), m = Math.max(-1, ...L.map(x => x.k).filter(x => x <= k)); return L.filter(x => x.k === m).map(x => han(v, x.x)).join(' '); } return cur.D[v].t[k] || ''; };
@@ -447,7 +447,7 @@ const keyLink = u => u ? `${z('还没有密钥？在这里申请：', 'No key ye
 const aiTabs = now => [['ans', z('回答', 'Answers')], ['voice', z('语音', 'Voice')]].map(([k, n]) => `<button role="tab" aria-selected="${k === now}" data-act="aitab" data-t="${k}">${n}</button>`).join('');
 // Two separate settings: which AI answers, and who does the listening and reading aloud. Neither touches the other.
 let aiTab = 'ans';
-function aiSettings(tab = 'ans') { aiTab = tab; openPanel({ tall: true, view: () => aiTab === 'voice' ? voiceSettings() : answerSettings() }); }
+function aiSettings(tab = 'ans') { aiTab = tab; openPanel({ view: () => aiTab === 'voice' ? voiceSettings() : answerSettings() }); }
 function answerSettings() { const a = getAI(), p = PROVIDERS[a.provider] ? a.provider : 'deepseek';
   frame(aiTabs('ans'), `<form id="aif"><p>${z('你的问题由这里选的 AI 来回答，打字问、开口问都一样。', 'The AI chosen here answers your questions, whether you type or speak.')}${t('keynote')}</p>${inPreview() ? `<p class="note">${z('这是预览页，浏览器限制它连接外部 AI 服务，所以在这里填的密钥不能用。预览里直接提问即可，会使用你登录的 Claude 账号。', 'This is a preview page and cannot connect to outside AI services, so a key entered here will not work. Just ask: the preview uses your signed-in Claude account.')}</p>` : ''}
   <div class="fd"><span>${z('一、选一家 AI', '1. Choose an AI service')}</span><div id="pvs">${tiles('prov', ['deepseek', 'anthropic', 'gemini', 'openai', 'qwen', 'openrouter', 'custom'], p, brand, maker)}</div></div><input type="hidden" name="provider" value="${p}">
@@ -541,7 +541,7 @@ async function showModels() {
 
 // ---------- settings ----------
 const seg = (name, val, opts) => `<div class="seg">${opts.map(([v, n]) => `<button aria-pressed="${v === val}" data-set="${name}" data-v="${v}">${n}</button>`).join('')}</div>`;
-function settings() { openPanel({ key: 'set', tall: true, view: () => { const all = ['pli', 'zhm', ...BOOKS[cur.c].langs].filter((v, i, a) => VNAME[v] && a.indexOf(v) === i && (v !== 'zhm' || BOOKS[cur.c].langs.includes(v))), near = all.filter(v => S.vers.includes(v) || ['pli', 'en', S.lang].includes(v) || isZh() && CO(v)), rest = all.filter(v => !near.includes(v)), ck = v => `<button class="ck" aria-pressed="${S.vers.includes(v)}" data-ver="${v}"><span>${esc(vname(v))}</span><small>${all.includes(v) && hasV(cur.d, v, cur.i) ? '' : z('此篇没有', 'not for this text')}</small></button>`, open = $('#allv')?.open;
+function settings() { openPanel({ key: 'set', view: () => { const all = ['pli', 'zhm', ...BOOKS[cur.c].langs].filter((v, i, a) => VNAME[v] && a.indexOf(v) === i && (v !== 'zhm' || BOOKS[cur.c].langs.includes(v))), near = all.filter(v => S.vers.includes(v) || ['pli', 'en', S.lang].includes(v) || isZh() && CO(v)), rest = all.filter(v => !near.includes(v)), ck = v => `<button class="ck" aria-pressed="${S.vers.includes(v)}" data-ver="${v}"><span>${esc(vname(v))}</span><small>${all.includes(v) && hasV(cur.d, v, cur.i) ? '' : z('此篇没有', 'not for this text')}</small></button>`, open = $('#allv')?.open;
   frame(`<button aria-selected="true">${z('阅读', 'Reading')}</button>`, `<div class="fd"><span>${z('正在读', 'Reading now')}</span><button class="lnk vr" data-go="shelf"><span>${esc(vname(S.vers[0]))}</span><small>${z('换版本', 'Change')}</small>${ic('next')}</button></div><div class="fd"><span>${z('加上别的版本对照', 'Compare with')}</span>${isZh() || S.lang === 'en' || all.includes(S.lang) ? '' : `<p class="hint">No openly licensed translation in this language has been found for this book yet, so English is shown.</p>`}${S.vers.slice(1).map(ck).join('')}${near.filter(v => !S.vers.includes(v)).map(ck).join('')}${rest.length ? `<details class="g" id="allv" ${open ? 'open' : ''}><summary><span style="font-family:var(--ui);font-size:16px">${z(`其他版本（${rest.length}）`, `More versions (${rest.length})`)}</span></summary>${rest.map(ck).join('')}</details>` : ''}${isZh() ? `<button class="ck" aria-pressed="${S.inline}" data-act="expl"><span>${hans('把解读直接写在经文下面')}</span><small>${cur.ex ? '' : hans('此篇还没有')}</small></button>` : ''}</div>
   ${S.vers.length > 1 && innerWidth >= 700 ? `<div class="fd"><span>${t('layout')}</span>${seg('layout', S.layout, [['inter', t('inter')], ['cols', t('columns')]])}</div>` : ''}
   <div class="fd"><span>${t('font')}</span>${faces()}</div>
@@ -628,7 +628,7 @@ document.addEventListener('selectionchange', () => { clearTimeout(document._s); 
   { const i = +bar.dataset.i; pick({ i, sel: T, n: bar.dataset.n || undefined, open: () => openPanel({ i }) }); } bar.innerHTML = `${host.classList.contains('pi') ? `<button data-act="bword">${z('查词', 'Look up')}</button>` : ''}<button data-act="bcopy">${t('copy')}</button>`; bar.hidden = false; bar.style.left = Math.max(8, Math.min(innerWidth - bar.offsetWidth - 8, q.left + q.width / 2 - bar.offsetWidth / 2)) + 'px'; bar.style.top = scrollY + q.bottom + 12 + 'px'; }, 250); });
 
 initShell({ can: d => !!(d > 0 ? cur?.next : cur?.prev), flip: d => { closePanel(); hideBar(); return turnTo((d > 0 ? cur.next : cur.prev)[0]); }, moved, resized: () => cur && S.layout === 'cols' && S.vers.length > 1 && (innerWidth >= 700) !== !!main.querySelector('.cols') && rerender(), down: unpick });
-dragDown(panel, () => $('.pb', panel), closePanel); dragDown($('#layer'), () => $('#layer .lb'), () => { hideLayer(true); ACT.unlayer(); });
+halfPanel = halfSheet(panel, '.pb', closePanel); dragDown($('#layer'), () => $('#layer .lb'), () => { hideLayer(true); ACT.unlayer(); });
 
 // ---------- start ----------
 const HN = { zh: '巴利三藏', en: 'The Pali Tipitaka', th: 'พระไตรปิฎก', si: 'ත්‍රිපිටකය', my: 'ပိဋကတ်တော်', km: 'ព្រះត្រៃបិដក', lo: 'ພຣະໄຕປິດົກ', vi: 'Tam tạng Pāli', ja: 'パーリ三蔵', ko: '팔리 삼장', hi: 'त्रिपिटक', id: 'Tipitaka Pali', es: 'Canon pali', fr: 'Canon pali', de: 'Pali-Kanon', pt: 'Cânone páli', ru: 'Палийский канон' }, ownName = () => isZh() ? hans(HN.zh) : HN[S.lang] || HN.en;
