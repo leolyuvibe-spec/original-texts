@@ -34,6 +34,8 @@ export const listening = () => !!ear;
 // ---------- speaking ----------
 let cur = null, unlocked = false;  // cur = { onLine, onEnd, open, busy, q }
 export const speaking = () => !!cur;
+// Settles once the device has really stopped speaking, which takes a moment after hush.
+export const still = async () => { for (let i = 0; i < 10 && synth && (synth.speaking || synth.pending); i++) await new Promise(r => setTimeout(r, 50)); };
 // Phones only let a page speak if speech first happens during a tap.
 export function unlock() { if (unlocked || T || !synth) return; unlocked = true; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch {} }
 const cut = (s, n) => { const o = []; let b = ''; for (const x of s.match(/[^。！？；.!?;\n]+[。！？；.!?;\n”’」』）)]*|\S+/g) || [s]) { if (b && (b + x).length > n) { o.push(b); b = ''; } b += x; } if (b.trim()) o.push(b); return o.flatMap(x => x.length > n * 2 ? x.match(new RegExp(`[\\s\\S]{1,${n * 2}}`, 'g')) : [x]); };
