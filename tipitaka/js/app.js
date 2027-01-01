@@ -205,7 +205,7 @@ async function reader(u, seg, force) {
   ${lack.length ? `<p class="note">${z(`这一篇没有${lack.map(vname).join('、')}。${sub ? `先显示${vname(sub)}。` : ''}`, `Not available here: ${lack.map(vname).join(', ')}.${sub ? ` Showing ${vname(sub)} instead.` : ''}`)}</p>` : ''}${cutS ? `<p class="note">${hans('这一篇的白话译本有删节，完整内容请对照巴利文。')}</p>` : ''}
   ${ex && S.inline ? `<div class="intro"><b>${hans('导读')}</b>${esc(ex.intro)} <small>${hans('（本 App 编写，不是经文）')}</small></div>` : ''}${body || `<p class="note">${z('原典在这里省略了正文：比丘尼的这几条与比丘戒相同，请看“比丘经分别”。', 'The text is abridged here: these rules are shared with the monks; see the Bhikkhuvibhaṅga.')}</p>`}
   <p class="credit">${au}</p><nav class="nav">${p ? `<button data-flip="-1"><small>${z('上一篇', t('prev'))}</small>${esc(title(p) || refname(p[0]))}</button>` : ''}${n ? `<button data-flip="1"><small>${z('下一篇', t('next'))}</small>${esc(title(n) || refname(n[0]))}</button>` : ''}</nav></article>`;
-  Object.assign(cur, { prev: p, next: n }); document.title = `${T1 || crumb} · ${appName()}`; S.last = { u, t: T1 || crumb, s: seg || null }; save(); setTop(); resetPage(); layout(); if (!comp?.reading()) hide(); if (comp?.isOpen()) comp.refresh();
+  Object.assign(cur, { prev: p, next: n }); document.title = `${T1 || crumb} · ${appName()}`; S.last = { u, t: T1 || crumb, s: seg || null }; save(); setTop(); resetPage(); layout(); if (!comp?.reading()) hide(); if (K) unpick(); if (comp?.isOpen()) comp.refresh(); teach();
   if (seg) jumpSeg(seg, true); else toTop();
 }
 async function turnTo(u, s) { try { history.replaceState(null, '', '#' + to(u, s)); } catch {} await reader(u, s); }
@@ -224,6 +224,8 @@ function jumpSeg(s, now) { const m = s.match(/^p(\d+(?:\.\d+)?)$/), e = m && par
 function jump(k, now) { if (k < 0) return; const e = spotOf(k); if (!e) return; reveal(e, now); if (now) setTimeout(() => e.isConnected && reveal(e, true), 60); mark(k); }
 function mark(k, w, el) { main.querySelectorAll('.on').forEach(e => e.classList.remove('on')); (el ? [el] : main.querySelectorAll(`.s[data-i="${k}"]`)).forEach(e => e.classList.add('on')); if (w) w.classList.add('on'); }
 const topEl = () => { const b = topBlock(); return b && ([...(b.querySelector('.r')?.querySelectorAll('[data-i]') || [])].find(x => x.getBoundingClientRect().bottom > 104) || b); };
+// the passage the talk has lit, while it can be seen
+const litK = () => { const e = main.querySelector('.has .lit') || main.querySelector('.b.has'), r = e?.getBoundingClientRect(), k = e && (e.dataset.i ?? e.querySelector('[data-i]')?.dataset.i ?? e.dataset.a); return r && r.bottom > 0 && r.top < innerHeight && k !== undefined ? +k : undefined; };
 const topK = () => { const e = topEl(); return e ? +(e.dataset.i ?? e.dataset.a) : 0; }, here = () => { const e = topEl(); return e?.dataset.q ? 'p' + e.dataset.q : segId(topK()); };
 // lights segments a to e; pa = [version, first, last] lights those paragraphs instead
 function lit(a, e, pa) { unlit(); let one = null; if (pa) for (const q of main.querySelectorAll(`.r.${pa[0]} [data-q]`)) { if (+q.dataset.q >= pa[1] && +q.dataset.q < Math.floor(pa[2]) + (pa[2] % 1 ? pa[2] % 1 + .005 : 1)) { q.classList.add('lit'); q.closest('.b').classList.add('has'); one = one || q; } }
@@ -231,7 +233,7 @@ function lit(a, e, pa) { unlit(); let one = null; if (pa) for (const q of main.q
   main.querySelectorAll('.has').forEach(b => b.classList.toggle('long', b.offsetHeight > innerHeight)); document.body.classList.add('focus'); reveal(one || blockAt(a)); }
 function litEl(el) { unlit(); if (!el?.isConnected) return; el.classList.add('lit'); el.closest('.b').classList.add('has', ...(el.closest('.b').offsetHeight > innerHeight ? ['long'] : [])); document.body.classList.add('focus'); reveal(el); }
 function unlit() { document.body.classList.remove('focus'); main.querySelectorAll('.lit,.has').forEach(e => e.classList.remove('lit', 'has', 'long')); }
-let stm; const moved = () => { hideBar(); clearTimeout(stm); stm = setTimeout(() => { if (cur && S.last?.u === cur.u) { S.last.s = atStart() ? null : here(); save(); } }, 400); };
+let stm; const moved = () => { if (paged()) hideBar(); clearTimeout(stm); stm = setTimeout(() => { if (cur && S.last?.u === cur.u) { S.last.s = atStart() ? null : here(); save(); } }, 400); };
 
 // ---------- dictionary ----------
 const POS = { masc: '阳性名词', fem: '阴性名词', nt: '中性名词', adj: '形容词', adv: '副词', pr: '动词（现在）', aor: '动词（过去）', pp: '过去分词', prp: '现在分词', ptp: '应……的（分词）', app: '主动过去分词', abs: '“……之后”', ger: '“……之后”', ind: '不变词', pron: '代词', card: '数词', ordin: '序数词', opt: '动词（祈愿）', imp: '动词（命令）', fut: '动词（将来）', cond: '动词（条件）', inf: '不定式', sandhi: '连写', root: '词根', prefix: '前缀', suffix: '后缀', cs: '连接词', abbrev: '缩写', idiom: '惯用语', perf: '动词（完成）', imperf: '动词（过去）', letter: '字母', ve: '动词', var: '异读', caus: '使役' };
@@ -273,12 +275,20 @@ function pick(p, el) {
   K = p; const x = p.x, g = $('#gl'), lift = () => parseFloat(document.documentElement.style.getPropertyValue('--lift')) || 0, was = lift(), y0 = scrollY; g.hidden = !x; show(); $('#dock .nt1')?.classList.add('on'); if (el) clear(el); if (!x) return;
   g.innerHTML = `<button data-act="pword"><b>${esc(x.t)}</b><span>${esc(x.g || '')}</span></button>`; p.place = () => { const a = p.at, h = g.offsetHeight; g.style.left = Math.max(12, Math.min(document.documentElement.clientWidth - g.offsetWidth - 12, (a.left + a.right) / 2 - g.offsetWidth / 2)) + 'px'; g.style.top = y0 + lift() - was + (a.top - h - 8 < 8 ? a.bottom + 8 : a.top - h - 8) + 'px'; }; p.place();
 }
+// Said once, the first time scripture stands open.
+let teaching = 0; function teach() { if (S.dbl) return; clearTimeout(teaching); teaching = setTimeout(() => { if (S.dbl || atHome() || P || comp?.isOpen() || comp?.reading()) return; S.dbl = 1; save(); toast(t('dbl'), 5500); }, 1100); }
 function unpick() { K = null; $('#gl').hidden = true; $('#dock .nt1')?.classList.remove('on'); mark(NaN); }
+
+// What the reader points at, for the talk: the passage last tapped, while it can be seen, and what stands in the box about it.
+function picked() {
+  if (atHome() || !K) return null; const note = P && !P.sys, r = (main.querySelector('.s.on,.co .on') || spotOf(K.i))?.getBoundingClientRect(); if (!note && !(r && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth)) return null;
+  const box = note ? $('.pb', panel)?.innerText : K.x ? `${K.x.t}: ${K.x.g || ''}` : ''; return { k: K.i, sel: K.sel, n: K.n, box: (box || '').replace(/\s+/g, ' ').trim().slice(0, 900) };
+}
 
 // ---------- the sheet ----------
 let P = null, halfPanel = null;
-function openPanel(o) { P = o; panel.hidden = false; document.body.classList.add('pan'); drawPanel(); if (o.i !== undefined && !wide()) setTimeout(() => P === o && reveal(o.el || spotOf(o.i), 'if'), 60); }
-function closePanel() { panel.hidden = true; halfPanel?.half(); P = null; document.body.classList.remove('pan'); }
+function openPanel(o) { P = o; panel.hidden = false; document.body.classList.add('pan'); document.body.classList.toggle('noted', !!K && !o.sys); drawPanel(); if (o.i !== undefined && !wide()) setTimeout(() => P === o && reveal(o.el || spotOf(o.i), 'if'), 60); }
+function closePanel() { panel.hidden = true; halfPanel?.half(); P = null; document.body.classList.remove('pan', 'noted'); }
 const frame = (tabs, body, foot = '') => { const y = $('.pb', panel)?.scrollTop, same = panel.dataset.k === (P?.key || ''); panel.dataset.k = P?.key || ''; panel.innerHTML = `<div class="ph"><i class="grab"></i><div class="tabs" role="tablist">${tabs}</div><button class="x" data-act="close" aria-label="${t('close')}">${ic('x')}</button></div><div class="pb">${body}</div>${foot}`; if (same && P?.key) $('.pb', panel).scrollTop = y; };
 const askBar = () => `<div class="pf"><button data-act="readhere">${z('从这里读给我听', 'Read aloud from here')}</button></div>`;
 const segText = (v, k) => { if (!cur?.D[v]) return ''; if (v === 'pli') return cur.segs[k]?.[2] || ''; if (CO(v)) { const L = (cur.Z[v] || []).filter(x => x.kd !== 'h' && !PN.test(x.x)), m = Math.max(-1, ...L.map(x => x.k).filter(x => x <= k)); return L.filter(x => x.k === m).map(x => han(v, x.x)).join(' '); } return cur.D[v].t[k] || ''; };
@@ -396,15 +406,15 @@ async function command(q, c) {
   const r = await spot(s); if (r && !r.rest.replace(/\||请|帮我|打开|翻到|翻开|翻|转到|跳到|带我|去|到|看一?看?|读一?读?|我想|我要|给我|吧|的|《|》|open|go to|turn to|take me to|show me|read|the|please|sutta|\s/g, '')) { await goPlace(r); toast(r.lb); return 'keep'; }
   return false;
 }
-async function goPlace(r) { hideLayer(); leave(); closePanel(); if (cur.u !== r.u) await turnTo(r.u, r.seg); if (comp.isOpen() && !r.whole) lit(r.a, r.b, r.pa && [r.v, ...r.pa]); else if (r.seg) jumpSeg(r.seg); else if (comp.isOpen()) { toTop(); lit(r.a, r.b); } }
+async function goPlace(r) { hideLayer(); leave(); closePanel(); if (comp.isOpen() && K) unpick(); if (cur.u !== r.u) await turnTo(r.u, r.seg); if (comp.isOpen() && !r.whole) lit(r.a, r.b, r.pa && [r.v, ...r.pa]); else if (r.seg) jumpSeg(r.seg); else if (comp.isOpen()) { toTop(); lit(r.a, r.b); } }
 const SPEECH = { zh: 'zh-CN', zht: 'zh-TW', en: 'en-US', th: 'th-TH', si: 'si-LK', my: 'my-MM', km: 'km-KH', lo: 'lo-LA', vi: 'vi-VN', ja: 'ja-JP', ko: 'ko-KR', hi: 'hi-IN', id: 'id-ID', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', pt: 'pt-BR', ru: 'ru-RU', it: 'it-IT' };
 let RL = [];  // what is being read aloud, piece by piece
 comp = createCompanion({
-  esc, toast, md, live, hydrate, sheet, errText: e => errText(e), who: () => WHO(), colors: ['#b8692a', '#dda050', '#c9853f'], prefs: S.voice, save, unlit, lit: (a, e, one) => one ? litEl(RL[a]) : lit(a, e), quiet: () => { closePanel(); hideBar(); getSelection().removeAllRanges(); },
+  esc, toast, md, live, hydrate, sheet, errText: e => errText(e), who: () => WHO(), colors: ['#b8692a', '#dda050', '#c9853f'], prefs: S.voice, save, unlit, lit: (a, e, one) => one ? litEl(RL[a]) : lit(a, e), quiet: () => hideBar(),
   sys: g => SYS(g), lang: () => SPEECH[S.lang] || 'en-US', textLang: () => { const v = mainV(); return CO(v) ? SPEECH[S.lang === 'zht' ? 'zht' : 'zh'] : SPEECH[v] || 'en-US'; }, guideLabel: () => z('带我读这一篇', 'Guide me through this text'),
-  here: a => { const k = a?.k ?? topK(); return { id: cur.u, k, label: a?.k !== undefined && !CO(mainV()) && cur.segs[k][0].includes(':') ? `${cur.name} ${segId(k).split(':').pop()}` : cur.name }; },
+  here: a => { const k = a?.k ?? litK() ?? topK(); return { id: cur.u, k, label: a?.k !== undefined && !CO(mainV()) && cur.segs[k][0].includes(':') ? `${cur.name} ${segId(k).split(':').pop()}` : cur.name }; },
   litAbout: a => a.n !== undefined ? lit(a.k, a.k, [mainV(), +a.n, +a.n]) : lit(a.k, a.k), context: async (k, a) => { aiSel = a.sel || ''; aiN = +(a.n ?? topEl()?.dataset.q ?? 0); return context(k); }, guideText,
-  command, place: async q => { const r = await spot(q); return r && r.u !== cur.u ? r : null; }, goto: goPlace, home: atHome, leave, today: goToday, show, hide, picked: () => !atHome() && K && { k: K.i, sel: K.sel, n: K.n }, follow: async s => { const r = await findRef(s).catch(() => null); if (!r) return false; await goPlace(r); return true; },
+  command, place: async q => { const r = await spot(q); return r && r.u !== cur.u ? r : null; }, goto: goPlace, home: atHome, leave, today: goToday, show, hide: () => { if (P) return; hide(); if (K) unpick(); }, picked, follow: async s => { const r = await findRef(s).catch(() => null); if (!r) return false; await goPlace(r); return true; },
   refName: async s => { const r = await findRef(s).catch(() => null); return r ? title(r.d.list[r.i]) || r.lb : ''; },
   book: 'the Pali Canon (Tipitaka)', voiceWhy: e => voiceErr(e, voiceSet(getAI()).provider || 'custom').split('\n')[0],
   builtin: async (k, a) => { if (!cur.ex) return null; const n = a?.n ?? topEl()?.dataset.q; let l = null; if (n !== undefined) { for (const x of main.querySelectorAll('.r.co .lt')) if (+x.closest('p').dataset.q <= +n) l = x; } const p = n !== undefined ? l && partOf({ parts: l.dataset.ks.split(',').map(Number) }).map(x => x[1]).join('') : nearPart(k); return p && !atStart() || p && a ? { label: cur.name, text: p } : { label: cur.name, text: cur.ex.intro }; },
@@ -449,7 +459,7 @@ const keyLink = u => u ? `${z('还没有密钥？在这里申请：', 'No key ye
 const aiTabs = now => [['ans', z('回答', 'Answers')], ['voice', z('语音', 'Voice')]].map(([k, n]) => `<button role="tab" aria-selected="${k === now}" data-act="aitab" data-t="${k}">${n}</button>`).join('');
 // Two separate settings: which AI answers, and who does the listening and reading aloud. Neither touches the other.
 let aiTab = 'ans';
-function aiSettings(tab = 'ans') { aiTab = tab; openPanel({ view: () => aiTab === 'voice' ? voiceSettings() : answerSettings() }); }
+function aiSettings(tab = 'ans') { aiTab = tab; openPanel({ sys: 1, view: () => aiTab === 'voice' ? voiceSettings() : answerSettings() }); }
 function answerSettings() { const a = getAI(), p = PROVIDERS[a.provider] ? a.provider : 'deepseek';
   frame(aiTabs('ans'), `<form id="aif"><p>${z('你的问题由这里选的 AI 来回答，打字问、开口问都一样。', 'The AI chosen here answers your questions, whether you type or speak.')}${t('keynote')}</p>${inPreview() ? `<p class="note">${z('这是预览页，浏览器限制它连接外部 AI 服务，所以在这里填的密钥不能用。预览里直接提问即可，会使用你登录的 Claude 账号。', 'This is a preview page and cannot connect to outside AI services, so a key entered here will not work. Just ask: the preview uses your signed-in Claude account.')}</p>` : ''}
   <div class="fd"><span>${z('一、选一家 AI', '1. Choose an AI service')}</span><div id="pvs">${tiles('prov', ['deepseek', 'anthropic', 'gemini', 'openai', 'qwen', 'openrouter', 'custom'], p, brand, maker)}</div></div><input type="hidden" name="provider" value="${p}">
@@ -543,7 +553,7 @@ async function showModels() {
 
 // ---------- settings ----------
 const seg = (name, val, opts) => `<div class="seg">${opts.map(([v, n]) => `<button aria-pressed="${v === val}" data-set="${name}" data-v="${v}">${n}</button>`).join('')}</div>`;
-function settings() { openPanel({ key: 'set', view: () => { const all = ['pli', 'zhm', ...BOOKS[cur.c].langs].filter((v, i, a) => VNAME[v] && a.indexOf(v) === i && (v !== 'zhm' || BOOKS[cur.c].langs.includes(v))), near = all.filter(v => S.vers.includes(v) || ['pli', 'en', S.lang].includes(v) || isZh() && CO(v)), rest = all.filter(v => !near.includes(v)), ck = v => `<button class="ck" aria-pressed="${S.vers.includes(v)}" data-ver="${v}"><span>${esc(vname(v))}</span><small>${all.includes(v) && hasV(cur.d, v, cur.i) ? '' : z('此篇没有', 'not for this text')}</small></button>`, open = $('#allv')?.open;
+function settings() { openPanel({ key: 'set', sys: 1, view: () => { const all = ['pli', 'zhm', ...BOOKS[cur.c].langs].filter((v, i, a) => VNAME[v] && a.indexOf(v) === i && (v !== 'zhm' || BOOKS[cur.c].langs.includes(v))), near = all.filter(v => S.vers.includes(v) || ['pli', 'en', S.lang].includes(v) || isZh() && CO(v)), rest = all.filter(v => !near.includes(v)), ck = v => `<button class="ck" aria-pressed="${S.vers.includes(v)}" data-ver="${v}"><span>${esc(vname(v))}</span><small>${all.includes(v) && hasV(cur.d, v, cur.i) ? '' : z('此篇没有', 'not for this text')}</small></button>`, open = $('#allv')?.open;
   frame(`<button aria-selected="true">${z('阅读', 'Reading')}</button>`, `<div class="fd"><span>${z('正在读', 'Reading now')}</span><button class="lnk vr" data-go="shelf"><span>${esc(vname(S.vers[0]))}</span><small>${z('换版本', 'Change')}</small>${ic('next')}</button></div><div class="fd"><span>${z('加上别的版本对照', 'Compare with')}</span>${isZh() || S.lang === 'en' || all.includes(S.lang) ? '' : `<p class="hint">No openly licensed translation in this language has been found for this book yet, so English is shown.</p>`}${S.vers.slice(1).map(ck).join('')}${near.filter(v => !S.vers.includes(v)).map(ck).join('')}${rest.length ? `<details class="g" id="allv" ${open ? 'open' : ''}><summary><span style="font-family:var(--ui);font-size:16px">${z(`其他版本（${rest.length}）`, `More versions (${rest.length})`)}</span></summary>${rest.map(ck).join('')}</details>` : ''}${isZh() ? `<button class="ck" aria-pressed="${S.inline}" data-act="expl"><span>${hans('把解读直接写在经文下面')}</span><small>${cur.ex ? '' : hans('此篇还没有')}</small></button>` : ''}</div>
   ${S.vers.length > 1 && innerWidth >= 700 ? `<div class="fd"><span>${t('layout')}</span>${seg('layout', S.layout, [['inter', t('inter')], ['cols', t('columns')]])}</div>` : ''}
   <div class="fd"><span>${t('font')}</span>${faces()}</div>
@@ -600,36 +610,45 @@ const ACT = {
     S.vers = S.vers.includes(v) ? [v, ...S.vers.filter(x => x !== v)] : [v, ...S.vers.slice(1)]; save(); leave(); await rerender(); if (me === booking) openBook();
   },
   home: () => { hideLayer(); try { history.replaceState(null, '', location.pathname + location.search); } catch {} home(); }, enter: () => leave(), today: b => goToday(+b?.dataset?.n || 0),
-  pnote: () => { if (!K) { const s = topEl(), k = +(s.dataset.i ?? s.dataset.a), el = s.closest('.co') && s.dataset.i ? s : undefined, l = el?.querySelector('.lt'); mark(k, null, el); pick({ i: k, n: el?.dataset.q, open: () => openPanel({ i: k, txt: el?.textContent, el, tab: l ? 'plain' : null, parts: l?.dataset.ks.split(',').map(Number) }) }); } K.open(); }, pword: () => K?.x?.open(),
+  pnote: () => { if (!K) { const s = topEl(), k = +(s.dataset.i ?? s.dataset.a), el = s.closest('.co') && s.dataset.i ? s : undefined, l = el?.querySelector('.lt'); mark(k, null, el); pick({ i: k, n: el?.dataset.q, open: () => openPanel({ i: k, txt: el?.textContent, el, tab: l ? 'plain' : null, parts: l?.dataset.ks.split(',').map(Number) }) }); } K.open(); }, pword: () => { const x = bar.hidden ? K?.x : bar.x; hideBar(); getSelection().removeAllRanges(); x?.open(); }, bnote: () => { hideBar(); getSelection().removeAllRanges(); bar.open?.(); },
   mark: () => { const k = marked(); if (k >= 0) { S.marks.splice(k, 1); toast(z('已取消书签', 'Bookmark removed')); } else { S.marks.unshift({ u: cur.u, s: S.last?.s, t: cur.name }); toast(z('已加书签', 'Bookmarked')); } save(); setTop(); },
   bcopy: async () => { const s = bar.dataset.t; try { await navigator.clipboard.writeText(s); toast(z('已复制', 'Copied')); } catch { toast(z('这里不能自动复制，请用系统菜单', 'Use the system menu to copy')); } hideBar(); }, bword: () => { const w = (bar.dataset.t.match(WORD_RE) || [])[0]; const i = +bar.dataset.i; hideBar(); getSelection().removeAllRanges(); openPanel({ i, tab: 'word', word: bar.dataset.w || w }); },
 };
+// What is under the finger, or under the selected words: k the passage, x a word or term with its short meaning, open() the notes.
+function hit(t, cx, cy) {
+  const w = t?.closest('.w'), s = t?.closest('#main .s, #main .co p, #main .ln, #main .ex[data-k]'); if (!s) return null;
+  const co = s.closest('.co') && !s.matches('.ex'), k = +(s.dataset.k ?? s.dataset.i ?? s.querySelector('.s')?.dataset.i), txt = co ? s.textContent : undefined, el = co ? s : undefined; let x = null, o = { i: k, txt, el, tab: null };
+  if (w) { const q = norm(w.dataset.w || w.textContent); x = { t: w.textContent.replace(/[“”‘’"',.;:?!–—…]/g, ''), w: q, open: () => openPanel({ i: k, tab: 'word', word: q }) }; }
+  else if (co) { const g = zhTerm({ clientX: cx, clientY: cy }), l = s.querySelector('.lt'); if (g) x = { t: g.zh.split(/[（、]/)[0], g: convert(g.id, S.script), open: () => openPanel({ i: k, txt, el, tab: 'word', word: g.id }) }; if (l) Object.assign(o, { tab: 'plain', parts: l.dataset.ks.split(',').map(Number) }); }
+  else if (s.matches('.ex')) Object.assign(o, { tab: 'plain', parts: [k] }); else if (t.closest('.nt')) o.tab = 'nt';
+  return { k, n: el?.dataset.q, el, at: el || s, x, open: () => openPanel({ ...o }) };
+}
+// One tap never opens anything over the text: it brings the buttons or sends them away. Two quick taps on a passage open its notes; a long press looks a word up.
+let tap1 = null, tap2 = -9e9, late = 0;
+function doubled(e) { const a = tap1, two = a && e.timeStamp - a.t < 380 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 32; tap1 = two ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY }; if (two) tap2 = e.timeStamp; return two; }
 document.addEventListener('click', async e => {
   const b = e.target.closest('button,[data-go]');
   if (b) { const d = b.dataset; if (d.act) return ACT[d.act](b); if (d.go !== undefined) return go(d.go); if (d.flip) return flip(+d.flip); if (d.nt) return navView(d.nt); if (d.tab) { P.tab = d.tab; return drawPanel(); } if (d.term) return termPanel(d.term); if (d.word) return wordPanel(d.word);
     if (d.find) { closePanel(); Q = { q: d.find, scope: 'sn' }; return go('search'); } if (d.unmark) { S.marks.splice(+d.unmark, 1); save(); setTop(); return navView('marks'); }
     if (d.set) { S[d.set] = d.v; save(); applyLook(); return d.set === 'theme' || d.set === 'font' && !paged() ? drawPanel() : rerender(); } if (d.ver) { const v = d.ver, k = S.vers.indexOf(v); if (!k) return; if (k > 0) S.vers.splice(k, 1); else if (v === 'pli') S.vers.push(v); else S.vers.splice(S.vers.indexOf('pli') > 0 ? S.vers.indexOf('pli') : S.vers.length, 0, v); save(); b.setAttribute('aria-pressed', S.vers.includes(v)); return rerender(); } return; }
   const pw = e.target.closest('#panel .w'); if (pw) return wordPanel(pw.dataset.w || pw.textContent);
-  if (!cur || e.target.closest('#layer,#panel,#talk,#home')) return; const sel = getSelection(); if (sel && !sel.isCollapsed) return; if (comp.reading()) return isUp() ? hide() : show(4000);
-  const talk = comp.isOpen(), note = P?.i !== undefined; if (talk) comp.close(); if (P && !(note && wide())) { closePanel(); if (!note) return; }
-  const w = e.target.closest('.w'), s = e.target.closest('#main .s, #main .co p, #main .ln, #main .ex[data-k]'); if (!s) { if (P) return closePanel(); return talk || isUp() ? hide() : show(); }
-  const co = s.closest('.co') && !s.matches('.ex'), k = +(s.dataset.k ?? s.dataset.i ?? s.querySelector('.s')?.dataset.i), txt = co ? s.textContent : undefined, el = co ? s : undefined, at = w?.getBoundingClientRect() || { left: e.clientX, right: e.clientX, top: e.clientY - 18, bottom: e.clientY + 18 }; let x = null, o = { i: k, txt, el, tab: null };
-  if (w) { const q = norm(w.dataset.w || w.textContent); x = { t: w.textContent.replace(/[“”‘’"',.;:?!–—…]/g, ''), w: q, open: () => openPanel({ i: k, tab: 'word', word: q }) }; }
-  else if (co) { const g = zhTerm(e), l = s.querySelector('.lt'); if (g) x = { t: g.zh.split(/[（、]/)[0], g: convert(g.id, S.script), open: () => openPanel({ i: k, txt, el, tab: 'word', word: g.id }) }; if (l) Object.assign(o, { tab: 'plain', parts: l.dataset.ks.split(',').map(Number) }); }
-  else if (s.matches('.ex')) Object.assign(o, { tab: 'plain', parts: [k] }); else if (e.target.closest('.nt')) o.tab = 'nt';
-  if (isUp() && !P && K?.i === k && !K.sel && K.n === el?.dataset.q && (K.x?.t || '') === (x?.t || '')) return hide();  // a second tap puts it all away
-  const open = () => openPanel({ ...o }); mark(k, w, el); pick({ i: k, n: el?.dataset.q, open, x, at }, el || main.querySelector('.s.on') || s); if (P) open();
-  if (x?.w) { const me = K, r = await look(x.w); if (K === me) { $('#gl span').textContent = short(r.r); me.place(); } }
+  if (!cur || e.target.closest('#layer,#panel,#talk,#home')) return; const two = doubled(e) || !!e.target.closest('.nt'), sel = getSelection(); if (two) sel?.removeAllRanges(); else if (sel && !sel.isCollapsed || e.timeStamp - tap2 < 500) return; clearTimeout(late); if (comp.reading()) return isUp() ? hide() : show(4000);
+  const h = hit(e.target, e.clientX, e.clientY), deck = document.body.classList.contains('deck');
+  if (two && h) { if (deck) comp.fold(); if (comp.isOpen()) unlit(); hideBar(); mark(h.k, null, h.el); pick({ i: h.k, n: h.n, open: h.open }, wide() ? h.at : null); return h.open(); }
+  if (deck) return comp.fold(); if (P) return h && wide() ? 0 : closePanel(); if (!isUp()) return show(); late = setTimeout(() => { hide(); if (K) unpick(); }, h ? 300 : 0);  // waits a moment: it may be the first of two
 });
 // a tap on a Chinese technical term opens that term
 function zhTerm(e) { let n, o; const p = document.caretPositionFromPoint?.(e.clientX, e.clientY); if (p) { n = p.offsetNode; o = p.offset; } else { const r = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (r) { n = r.startContainer; o = r.startOffset; } } if (!n || n.nodeType !== 3) return null; const s = t2s(n.data); let best = null; for (const g of GLOSS) for (const nm of t2s(g.zh).split(/[（）、]/).filter(Boolean)) { if (nm.length < 2 && !'苦慈悲戒定慧受想行识蕴漏取贪嗔痴'.includes(nm)) continue; for (let a = s.indexOf(nm); a >= 0; a = s.indexOf(nm, a + 1)) if (o >= a && o <= a + nm.length && (!best || nm.length > best.n)) best = { g, n: nm.length }; } return best && best.g; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (P) closePanel(); else if (layerOpen()) ACT.unlayer(); else hide(); hideBar(); } });
 document.addEventListener('input', e => { if (e.target.dataset.range) { S[e.target.dataset.range] = +e.target.value; save(); applyLook(); layout(); } });
 document.addEventListener('change', async e => { if (e.target.dataset.sel === 'lang') { S.lang = e.target.value; S.script = null; S.vers = null; const u = cur.u; cur = null; S.last = { ...S.last, u, s: null }; await boot(true); settings(); } });
-document.addEventListener('selectionchange', () => { clearTimeout(document._s); document._s = setTimeout(() => { const s = getSelection(); if (!cur || document.body.classList.contains('talking')) return hideBar(); if (!s || s.isCollapsed || !s.rangeCount) { if (K) K.sel = ''; return hideBar(); } const r = s.getRangeAt(0), host = (r.startContainer.parentElement || main).closest('#main .r'); if (!host) return hideBar(); const T = s.toString().trim(); if (!T) return; const el = r.startContainer.parentElement, sg = el.closest('.s,[data-i]') || host.querySelector('[data-i]'); const q = r.getBoundingClientRect(), wd = el.closest('.w'); bar.dataset.t = T; bar.dataset.n = el.closest('[data-q]')?.dataset.q ?? ''; bar.dataset.i = sg ? sg.dataset.i : host.closest('.b').dataset.a; bar.dataset.w = wd ? norm(wd.dataset.w || wd.textContent) : '';
-  { const i = +bar.dataset.i; pick({ i, sel: T, n: bar.dataset.n || undefined, open: () => openPanel({ i }) }); } bar.innerHTML = `${host.classList.contains('pi') ? `<button data-act="bword">${z('查词', 'Look up')}</button>` : ''}<button data-act="bcopy">${t('copy')}</button>`; bar.hidden = false; bar.style.left = Math.max(8, Math.min(innerWidth - bar.offsetWidth - 8, q.left + q.width / 2 - bar.offsetWidth / 2)) + 'px'; bar.style.top = scrollY + q.bottom + 12 + 'px'; }, 250); });
+document.addEventListener('selectionchange', () => { clearTimeout(document._s); document._s = setTimeout(() => { const s = getSelection(); if (!cur) return hideBar(); if (performance.now() - tap2 < 600) return s?.removeAllRanges(); if (!s || s.isCollapsed || !s.rangeCount) { if (K) K.sel = ''; return hideBar(); } const r = s.getRangeAt(0), host = (r.startContainer.parentElement || main).closest('#main .r'); if (!host) return hideBar(); const T = s.toString().trim(); if (!T) return; const el = r.startContainer.parentElement, sg = el.closest('.s,[data-i]') || host.querySelector('[data-i]'); const q = r.getBoundingClientRect(), wd = el.closest('.w'); bar.dataset.t = T; bar.dataset.n = el.closest('[data-q]')?.dataset.q ?? ''; bar.dataset.i = sg ? sg.dataset.i : host.closest('.b').dataset.a; bar.dataset.w = wd ? norm(wd.dataset.w || wd.textContent) : '';
+  // the word itself first: looked for under the beginning, the middle and the end of what is selected
+  const Q = [...r.getClientRects()].filter(c => c.width), A = Q[0] || q, Z = Q[Q.length - 1] || q, in2 = n => (n.nodeType === 3 ? n.parentElement : n); let h = null; for (const [n, x, y] of [[r.startContainer, A.left + Math.min(6, A.width / 2), A], [r.startContainer, (A.left + A.right) / 2, A], [r.endContainer, Z.right - Math.min(6, Z.width / 2), Z]]) { const g = hit(in2(n), x, (y.top + y.bottom) / 2); if (g && (!h || g.x && !h.x)) h = g; }
+  const i = +bar.dataset.i; pick({ i, sel: T, n: bar.dataset.n || undefined, open: h?.open || (() => openPanel({ i })) }); const x = K.x = bar.x = h?.x; bar.open = K.open;
+  bar.innerHTML = `${x ? `<button data-act="pword"><b>${esc(x.t)}</b><span>${esc(x.g || '')}</span></button>` : ''}${!x ? host.classList.contains('pi') ? `<button data-act="bword">${z('查词', 'Look up')}</button>` : `<button data-act="bnote">${t('notes')}</button>` : ''}<button data-act="bcopy">${t('copy')}</button>`; if (x?.w) look(x.w).then(f => { if (bar.x === x && !bar.hidden) { x.g = short(f.r); const e = $('#bar span'); if (e) e.textContent = x.g; put(); } }); const y = scrollY + Math.min(q.bottom + 12, innerHeight - 58), put = () => { bar.hidden = false; bar.style.left = 0; bar.style.left = Math.max(8, Math.min(innerWidth - bar.offsetWidth - 8, q.left + q.width / 2 - bar.offsetWidth / 2)) + 'px'; bar.style.top = y + 'px'; }; put(); }, 250); });
 
-initShell({ can: d => !!(d > 0 ? cur?.next : cur?.prev), flip: d => { closePanel(); hideBar(); return turnTo((d > 0 ? cur.next : cur.prev)[0]); }, moved, resized: () => cur && S.layout === 'cols' && S.vers.length > 1 && (innerWidth >= 700) !== !!main.querySelector('.cols') && rerender(), down: unpick });
+initShell({ can: d => !!(d > 0 ? cur?.next : cur?.prev), flip: d => { closePanel(); hideBar(); return turnTo((d > 0 ? cur.next : cur.prev)[0]); }, moved, resized: () => cur && S.layout === 'cols' && S.vers.length > 1 && (innerWidth >= 700) !== !!main.querySelector('.cols') && rerender(), down: () => comp.isOpen() || unpick() });
 halfPanel = halfSheet(panel, '.pb', closePanel); dragDown($('#layer'), () => $('#layer .lb'), () => { hideLayer(true); ACT.unlayer(); });
 
 // ---------- start ----------
@@ -662,7 +681,7 @@ async function home() {
   if (!quick) wait.then(p => atHome() && row === firstRow() && draw(p)).catch(() => {}); wait.then(() => setTimeout(() => parts(d + 1).catch(() => {}), 6000)).catch(() => {});
 }
 F.make = async () => { const n = DAY.length % 3 ? DAY.length : DAY.length / 3, td = []; for (let d = 0; d < n; d++) td.push(await dayParts(d)); remember(); const o = JSON.parse(localStorage.getItem('tipitaka-first')); return { row: { kr: o.kr, kt: dayKey(), lg: o.look.lang, row: o.row, fs: o.fs }, td, all: td.every(x => x.all) }; };  // for tools/make_first.js
-function leave() { if (!atHome()) return; leaveHome(); tint(); setTop(); $('#orb').classList.remove('hintme'); $('#orb').dataset.h = z('读的时候我会收起来，轻点经文就回来', 'Tap the page to bring me back'); if (!comp.isOpen()) greet(); }
+function leave() { if (!atHome()) return; leaveHome(); tint(); setTop(); $('#orb').classList.remove('hintme'); $('#orb').dataset.h = z('读的时候我会收起来，轻点经文就回来', 'Tap the page to bring me back'); if (!comp.isOpen()) greet(); teach(); }
 // the colour of the page goes to the light and to the edges of the window
 function tint() { const h = atHome(); comp?.dark(h || darkNow()); $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue(h ? '--hb' : '--bg').trim(); }
 // the light shows itself for a moment, says how to call it back, and leaves the page to the text

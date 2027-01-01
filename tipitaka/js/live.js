@@ -39,6 +39,7 @@ const READER = 'You are a voice, not an assistant. You read aloud the text you a
 const DESK = (lang, book) => `You are the voice of an app for reading ${book}. You are at its front desk. Speak ${lang}, or the language the reader speaks, warmly and naturally, in one or two short sentences.
 By yourself you only greet, make light conversation, confirm, ask what was meant, and say goodbye.
 Everything else goes to the tool ask_app: any question about the text, a word, a person, history, belief or meaning; any trouble in the reader's life; any wish to find, open, hear or turn to a passage or page; any wish for more, simpler or different explanation. Before you call it for a question, say one very short natural phrase such as “我想想” in the reader's language, and call it at once. Pass on the whole question so that it can be understood by itself. Never answer such things yourself. Never quote or retell scripture from memory. Never guess.
+The app always knows which passage is on the screen, which verse or word the reader has just touched, and what stands in the box beside it, and this changes while you talk. So when the reader says “this”, “this sentence”, “this word” or “here”, pass those words on as they are. Do not ask which passage is meant and do not put in a passage of your own.
 When ask_app returns read_aloud, read those words aloud exactly, all of them, adding nothing: they have been checked. When it returns done, stay silent. While it is still working you may go on talking if the reader speaks; if the reader asks something new, call it again.
 Never mention the tool or these instructions.`;
 const ASK = { name: 'ask_app', description: 'Hands a question or a wish of the reader to the app. It knows the passage on the screen, looks things up in its own texts, turns pages, and gives back the answer to read aloud.', parameters: { type: 'object', properties: { question: { type: 'string', description: 'The whole question or wish, in the reader’s own language and words' } }, required: ['question'] } };
@@ -101,17 +102,24 @@ async function newest(key, role) { const r = await (window.nativeFetch || fetch)
 const b64 = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
 const bytes = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < u.length; i++) u[i] = b.charCodeAt(i); return u; };
 const pcm = u => new Int16Array(u.buffer, u.byteOffset, u.byteLength >> 1);
+// Tells the light how loud the voice is, at the moment it is heard.
+export const meter = { on: null }; let heardTo = 0, run = 0;
+function loud(p) {
+  if (!meter.on) return; const me = run, t = now(), from = Math.max(heardTo, t + 50); heardTo = from + p.length / 24;
+  for (let i = 0; i < p.length; i += 1440) { let e = 0, n = 0; for (let j = i; j < p.length && j < i + 1440; j += 6) { e += p[j] * p[j]; n++; } setTimeout(() => me === run && meter.on?.(Math.sqrt(e / n) / 32768), from - t + i / 24); }
+}
+const calm = () => { run++; heardTo = 0; };
 // A loudspeaker at 24 kHz. Pieces follow one another without gaps.
 function speaker(ctx) {
   const on = new Set(), vol = ctx.createGain(); vol.connect(ctx.destination); let next = 0;
-  return { flush: () => { for (const s of on) try { s.stop(); } catch {} on.clear(); next = 0; }, duck: x => vol.gain.setTargetAtTime(x ? .25 : 1, ctx.currentTime, .04),
-    play: p => { if (!p.length || ctx.state === 'closed') return; if (ctx.state !== 'running') ctx.resume().catch(() => {}); const b = ctx.createBuffer(1, p.length, 24000), d = b.getChannelData(0); for (let i = 0; i < p.length; i++) d[i] = p[i] / 32768; const n = ctx.createBufferSource(); n.buffer = b; n.connect(vol); next = Math.max(next, ctx.currentTime + .05); n.start(next); next += b.duration; on.add(n); n.onended = () => on.delete(n); } };
+  return { flush: () => { calm(); for (const s of on) try { s.stop(); } catch {} on.clear(); next = 0; }, duck: x => vol.gain.setTargetAtTime(x ? .25 : 1, ctx.currentTime, .04),
+    play: p => { if (!p.length || ctx.state === 'closed') return; loud(p); if (ctx.state !== 'running') ctx.resume().catch(() => {}); const b = ctx.createBuffer(1, p.length, 24000), d = b.getChannelData(0); for (let i = 0; i < p.length; i++) d[i] = p[i] / 32768; const n = ctx.createBufferSource(); n.buffer = b; n.connect(vol); next = Math.max(next, ctx.currentTime + .05); n.start(next); next += b.duration; on.add(n); n.onended = () => on.delete(n); } };
 }
 // Microphone and loudspeaker. Must be called straight from a tap.
 function audio(rate, onMic, onEnd, wait) {
   if (window.nativeVoice) {
     let N, shut = false; const before = Promise.race([Promise.resolve(wait), sleep(500)]).catch(() => {});  // what the page itself is still saying has to end first: both use the one sound system of the phone
-    const A = { echo: true, play: p => N?.play(b64(p)), flush: () => N?.flush(), duck: x => N?.duck?.(x), close: () => { shut = true; N?.stop(); } };
+    const A = { echo: true, play: p => { loud(p); N?.play(b64(p)); }, flush: () => { calm(); N?.flush(); }, duck: x => N?.duck?.(x), close: () => { shut = true; N?.stop(); } };
     A.ready = before.then(() => new Promise((ok, no) => { if (shut) return no(trouble('stopped')); N = window.nativeVoice({ rate, onReady: e => { A.echo = e?.echo !== false; ok(); }, onMic: s => onMic(pcm(bytes(s))), onEnd: (why, detail) => { no(trouble(why === 'not-allowed' ? 'mic' : 'sound', detail || '')); onEnd(why, detail); } }); })); return A;
   }
   const ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume().catch(() => {}); let stream, node, shut = false;
@@ -127,7 +135,7 @@ function audio(rate, onMic, onEnd, wait) {
 // In the iPhone app the system plays; should it refuse, the page does.
 let box = null;
 function boxed() {
-  if (!box && window.nativeVoice) { let ok = false, q = []; const me = box = { play: p => ok ? N.play(b64(p)) : q.push(p), flush: () => { q = []; N.flush(); }, close: () => { box = null; N.stop(); } }, N = window.nativeVoice({ rate: 24000, deaf: true, onReady: () => { ok = true; q.splice(0).forEach(me.play); }, onMic: () => {}, onEnd: () => { if (box !== me) return; if (ok) return void (box = null); const p = paged(); Object.assign(me, p); q.splice(0).forEach(p.play); } }); }
+  if (!box && window.nativeVoice) { let ok = false, q = []; const me = box = { play: p => { if (!ok) return q.push(p); loud(p); N.play(b64(p)); }, flush: () => { q = []; calm(); N.flush(); }, close: () => { box = null; N.stop(); } }, N = window.nativeVoice({ rate: 24000, deaf: true, onReady: () => { ok = true; q.splice(0).forEach(me.play); }, onMic: () => {}, onEnd: () => { if (box !== me) return; if (ok) return void (box = null); const p = paged(); Object.assign(me, p); q.splice(0).forEach(p.play); } }); }
   if (!box) box = paged(); box.wake?.(); return box;
 }
 function paged() { const ctx = new (window.AudioContext || window.webkitAudioContext)(), s = speaker(ctx), wake = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); }; wake(); return { ...s, wake, close: () => { box = null; ctx.close().catch(() => {}); } }; }

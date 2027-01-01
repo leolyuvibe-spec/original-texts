@@ -74,7 +74,7 @@ export function reveal(e, now) {
   if (!e) return; if (paged()) return turn(pageOf(e), now); const r = e.getBoundingClientRect(), free = innerHeight - covered(), y = r.height > free * .7 || free < 420 ? 44 : 36 + (free - 36 - r.height) * .36; lock = performance.now() + 900;
   if (now !== 'if' || r.top < 24 || r.bottom > free) scrollTo({ top: Math.max(0, scrollY + r.top - y), behavior: now === true || calm() ? 'instant' : 'smooth' });
 }
-export const covered = () => { const b = document.body.classList; if (wide()) return 120; return b.contains('deck') ? $('.tk').offsetHeight + 76 : b.contains('pan') ? $('#panel').offsetHeight : b.contains('up') || b.contains('reading') ? 150 : 48; };
+export const covered = () => { const b = document.body.classList; if (wide()) return 120; return b.contains('deck') ? $('.tk').offsetHeight + 76 : b.contains('pan') ? $('#panel').offsetHeight : b.contains('up') || b.contains('reading') || b.contains('orbing') ? 150 : 48; };
 
 // ---------- the light and the buttons ----------
 // They stay out of sight while reading. A tap on the page brings them up from the bottom; reading on sends them away.
@@ -97,11 +97,11 @@ export function initShell(h) {
   main.addEventListener('touchmove', e => { if (!on) return; dx = e.touches[0].clientX - x0; const dy = Math.abs(e.touches[0].clientY - y0); if (on === 1) { if (dy > 10 && dy > Math.abs(dx)) { on = 0; return; } if (Math.abs(dx) < 12 || Math.abs(dx) < dy * 1.6) return; on = 2; } e.preventDefault(); const r = rd(); if (!r) return; r.style.transition = 'none'; const edge = !can(dx < 0 ? 1 : -1) ? .25 : 1; r.style.transform = paged() ? `translate3d(${-page * step() + dx * edge}px,0,0)` : `translate3d(${dx * edge}px,0,0)`; if (!paged()) r.style.opacity = 1 - Math.min(.5, Math.abs(dx) / innerWidth * .8); }, { passive: false });
   const end = e => { if (on !== 2) { on = 0; return; } on = 0; const v = Math.abs(dx) / (e.timeStamp - t0); if (Math.abs(dx) > 90 || v > .45 && Math.abs(dx) > 30) flip(dx < 0 ? 1 : -1); else settle(); };
   main.addEventListener('touchend', end); main.addEventListener('touchcancel', () => { on = 0; settle(); });
-  addEventListener('keydown', e => { if (e.target.closest('input,textarea,select') || e.metaKey || e.ctrlKey || e.altKey || B.contains('talking') || B.contains('home') || layerOpen()) return; if (e.key === 'ArrowRight' || paged() && e.key === 'PageDown') flip(1); else if (e.key === 'ArrowLeft' || paged() && e.key === 'PageUp') flip(-1); });
+  addEventListener('keydown', e => { if (e.target.closest('input,textarea,select') || e.metaKey || e.ctrlKey || e.altKey || B.contains('deck') || B.contains('home') || layerOpen()) return; if (e.key === 'ArrowRight' || paged() && e.key === 'PageDown') flip(1); else if (e.key === 'ArrowLeft' || paged() && e.key === 'PageUp') flip(-1); });
   $('#turnl').onclick = () => flip(-1); $('#turnr').onclick = () => flip(1);
-  addEventListener('scroll', () => { const y = scrollY; if (y < anchor || performance.now() < lock || B.contains('pan') || B.contains('talking')) anchor = y; else if (isUp() && y > anchor + 24) hide(); onMove?.(); }, { passive: true });
+  addEventListener('scroll', () => { const y = scrollY; if (y < anchor || performance.now() < lock || B.contains('pan') || B.contains('deck')) anchor = y; else if (isUp() && y > anchor + 24) hide(); onMove?.(); }, { passive: true });
   for (const s of ['#dock', '#orb', '#play']) $(s).addEventListener('focusin', e => { if (e.target.matches(':focus-visible') && !isUp()) show(); });
-  addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || B.contains('talking') || B.contains('layered')) return; if (!isUp() && e.clientY > innerHeight - 70) { show(); hov = true; } else if (hov && e.clientY < innerHeight - 200) { hov = false; hide(); } });
+  addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || B.contains('deck') || B.contains('layered')) return; if (!isUp() && e.clientY > innerHeight - 70) { show(); hov = true; } else if (hov && e.clientY < innerHeight - 200) { hov = false; hide(); } });
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (paged()) { const b = topBlock(); layout(); if (b) turn(pageOf(b), true); } H.resized?.(); }, 160); });
   const vv = window.visualViewport; if (vv) { const f = () => root.style.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px'); vv.addEventListener('resize', f); vv.addEventListener('scroll', f); }
 }
@@ -113,3 +113,6 @@ export async function flip(d) {
   try { await H.flip(d); } finally { busy = false; } if (paged() && d < 0) turn(pages - 1, true); const n = rd(); if (n && !calm()) { const base = paged() ? -page * step() : 0; n.style.transition = 'none'; n.style.opacity = 0; n.style.transform = `translate3d(${base + d * w * .22}px,0,0)`; n.offsetWidth; n.style.transition = 'transform .34s cubic-bezier(.2,.8,.2,1),opacity .28s'; n.style.opacity = 1; n.style.transform = paged() ? `translate3d(${base}px,0,0)` : 'none'; setTimeout(() => { n.style.transition = ''; n.style.opacity = ''; if (!paged()) n.style.transform = ''; }, 360); }
 }
 export const resetPage = () => { page = 0; };
+// The outline around the chosen control is for those who move with the Tab key; after a touch it is only a box in the way.
+addEventListener('keydown', e => { if (e.key === 'Tab') document.body.classList.add('kbd'); }, true);
+addEventListener('pointerdown', () => document.body.classList.remove('kbd'), true);
