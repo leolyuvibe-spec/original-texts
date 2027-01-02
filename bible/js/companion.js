@@ -21,11 +21,17 @@ export function createCompanion(h) {
     if (W) return W; if (!liveReady() || performance.now() < deadUntil) return look ? null : V; if (look) return true;
     const c = liveCfg(), k = JSON.stringify(c) + h.lang(); if (Qkey !== k) { Q?.end(); Qkey = k; told = null; Q = createMouth(c, { lang: h.lang(), device: V, onMouth: mouthless }); } return Q;
   }
+  // Who reads scripture: this device, unless the reader has chosen the service of their own for that too.
+  let X = null, Xkey = '';
+  function R() {
+    if (h.readBy() !== 'own' || !liveReady() || performance.now() < deadUntil) return V; const c = liveCfg(), lang = h.textLang(), k = JSON.stringify(c) + lang;
+    if (Xkey !== k) { X?.end(); Xkey = k; told = null; X = createMouth(c, { lang, device: V, onMouth: mouthless, keep: () => !!reading }); } return X;
+  }
   const speaking = () => !!Q?.speaking() || V.speaking(), shut = () => { Q?.hush(); V.hush(); }, tap = () => { V.unlock(); wake(); };
   // Why the device's voice was heard instead: once for each reason, long enough to be read, and under the answer, where it stays.
   function mouthless(e) {
     const why = h.voiceWhy(e) + (e.status ? ` (${e.status})` : ''), s = (e.kind === 'other' ? z('语音服务没有照着念，这一段改用这台设备的声音。', 'The voice service did not read the text as it stands, so this device’s voice read this part. ') : z('这一段改用这台设备的声音来念，下一段会再试。', 'This part is read by this device’s voice; the next will try the service again. ')) + why;
-    if (['auth', 'key', 'address'].includes(e.kind)) deadUntil = performance.now() + 120000; const el = chat.lastElementChild; if (el && !el.querySelector('.hint.why')) el.insertAdjacentHTML('beforeend', `<p class="hint why">${esc(s)}</p>`); if (told !== why) { told = why; h.toast(s, 9000); }
+    if (['auth', 'key', 'address'].includes(e.kind)) deadUntil = performance.now() + 120000; const el = chat.lastElementChild; if (el && !reading && !el.querySelector('.hint.why')) el.insertAdjacentHTML('beforeend', `<p class="hint why">${esc(s)}</p>`); if (told !== why) { told = why; h.toast(s, 9000); }
   }
   const set = s => { orb.set(s); drawEar(); }; meter.on = x => orb.level(x);
   // live: the talk goes on by voice. The microphone opens again after every answer; it is shut only while the answer is spoken, or it would hear itself.
@@ -174,12 +180,12 @@ export function createCompanion(h) {
   // ---------- reading scripture aloud ----------
   const play = $('#play');
   async function read(k, n) {
-    tap(); const first = !reading; if (mode !== 'rest') close(); const L = await h.lines(k, n); if (!L.length) return; if (!V.canSpeak()) return h.toast(z('这里不能出声朗读', 'Reading aloud is not available here'));
+    tap(); const first = !reading; if (mode !== 'rest') close(); const L = await h.lines(k, n); if (!L.length) return; const who = R(); if (who === V && !V.canSpeak()) return h.toast(z('这里不能出声朗读', 'Reading aloud is not available here'));
     h.leave(); reading = { paused: false }; const me = reading; B.add('reading'); play.hidden = false; drawPlay(); set('speak'); if (first) h.show(4500);
-    V.say({ lines: L.map(x => ({ id: x.k, text: x.text })), lang: h.textLang(), onLine: i => { if (reading === me) { orb.bump(.25); h.lit(i, L.find(x => x.k === i)?.to ?? i, true); } }, onEnd: async r => { if (reading !== me) return; if (r === 'done' && await h.next()) { if (reading === me) setTimeout(() => reading === me && read(), 700); } else { stopReading(); if (r !== 'done' && r !== 'viewer_stopped') h.toast(z('朗读没有成功，可能是这台设备没有这种语言的声音', 'Could not read aloud. This device may have no voice for this language')); } } });
+    me.own = who !== V; me.from = i => who.say({ follow: 1, lines: L.slice(Math.max(0, L.findIndex(x => x.k === i))).map(x => ({ id: x.k, text: x.text })), lang: h.textLang(), onLine: i => { if (reading === me) { me.at = i; orb.bump(.25); h.lit(i, L.find(x => x.k === i)?.to ?? i, true); } }, onEnd: async r => { if (reading !== me) return; if (r === 'done' && await h.next()) { if (reading === me) setTimeout(() => reading === me && read(), 700); } else { stopReading(); if (r !== 'done' && r !== 'viewer_stopped') h.toast(z('朗读没有成功，可能是这台设备没有这种语言的声音', 'Could not read aloud. This device may have no voice for this language')); } } }); me.from();
   }
   function drawPlay() { play.innerHTML = `<button class="ib" data-c="pause" aria-label="${reading.paused ? z('继续', 'Resume') : z('暂停', 'Pause')}"><svg class="i" viewBox="0 0 24 24"><path d="${reading.paused ? 'M8 5l11 7-11 7z' : 'M9 5v14M15 5v14'}"/></svg></button><button class="ib" data-c="unread" aria-label="${t('stop')}"><svg class="i" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg></button>`; }
-  function stopReading() { if (!reading) return; reading = null; shut(); B.remove('reading'); play.hidden = true; h.unlit(); set('rest'); h.hide(); }
+  function stopReading() { if (!reading) return; reading = null; shut(); X?.rest(); B.remove('reading'); play.hidden = true; h.unlit(); set('rest'); h.hide(); }
 
   // ---------- events ----------
   const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(130, box.scrollHeight) + 'px'; form.classList.toggle('has', !!box.value.trim()); };
@@ -190,7 +196,7 @@ export function createCompanion(h) {
     const b = e.target.closest('[data-c]'); if (!b) return; e.stopPropagation(); const c = b.dataset.c; tap();
     if (c === 'close') close(); else if (c === 'ear') cutIn(); else if (c === 'mic') { if (mode === 'deck' && live) { mute(); set(ac ? 'think' : speaking() ? 'speak' : 'rest'); } else { prefs.voice = true; hear(); } } else if (c === 'q') { M().hush(); send(b.textContent, { raw: 1 }); } else if (c === 'today') { V.stopListening(true); h.today().then(a => send(z('这一段在说什么？', 'What is this passage saying?'), { raw: 1, about: a })); } else if (c === 'where') { V.stopListening(true); send(z('我是第一次读，该从哪里读起？请推荐一处，翻到那里，说说为什么。', 'I am new to this. Where should I start? Choose one place, turn to it, and say why.'), { raw: 1 }); } else if (c === 'guide') guide(); else if (c === 'read') { const a = at2(); read(a?.k, a?.n); } else if (c === 'new') { mute(); ac?.abort(); shut(); C = []; chat.innerHTML = ''; h.unlit(); open({ listen: false, type: 1 }); }
     else if (c === 'life' && chat.children.length) { C = []; chat.innerHTML = ''; deck(); $('[data-c=life]').click(); }
-    else if (c === 'life') { if (W) { line(z('说说看，我在听', 'Tell me, I’m listening'), 'idle'); chips.hidden = true; return; } V.stopListening(true); set('rest'); line(z('说说看。一两句就好，我陪你找一段来读。', 'Tell me, in a sentence or two. I will look for a passage to read with you.'), 'idle'); chips.hidden = true; if (canHear() && prefs.voice !== false) hear(); else box.focus(); } else if (c === 'pause') { reading.paused = !reading.paused; V.pause(reading.paused); set(reading.paused ? 'rest' : 'speak'); drawPlay(); h.show(reading.paused ? 0 : 2500); } else if (c === 'unread') stopReading();
+    else if (c === 'life') { if (W) { line(z('说说看，我在听', 'Tell me, I’m listening'), 'idle'); chips.hidden = true; return; } V.stopListening(true); set('rest'); line(z('说说看。一两句就好，我陪你找一段来读。', 'Tell me, in a sentence or two. I will look for a passage to read with you.'), 'idle'); chips.hidden = true; if (canHear() && prefs.voice !== false) hear(); else box.focus(); } else if (c === 'pause') { reading.paused = !reading.paused; if (!reading.own) V.pause(reading.paused); else if (reading.paused) X.hush(); else reading.from(reading.at); set(reading.paused ? 'rest' : 'speak'); drawPlay(); h.show(reading.paused ? 0 : 2500); } else if (c === 'unread') stopReading();
     else if (c === 'aloud') { const x = b.closest('.turn').dataset.t.replace(/^\s*>>.*$/gm, ''); if (M().speaking()) { M().hush(); set(W ? 'listen' : 'rest'); again(); return; } clearTimeout(at); if (!W) V.stopListening(true); plainText(x.replace(/\n+/g, '。\n').replace(/([。！？.!?：:])。/g, '$1')).then(s => M().say({ lines: s.split('\n').map(l => ({ text: l })), lang: h.lang(), onEnd: () => { if (mode !== 'rest') { set(W ? 'listen' : 'rest'); again(); } } })); set(W ? 'think' : 'speak'); }
   }, true);
   $('.tkh').onclick = e => { if (mode === 'deck' && !e.target.closest('button')) pull.toggle(); };

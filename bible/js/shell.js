@@ -84,7 +84,7 @@ export function show(ms) { clearTimeout(ut); hov = false; B.add('up'); anchor = 
 export function hide() { clearTimeout(ut); if (!isUp() || B.contains('home')) return; B.remove('up'); $('#orb').classList.remove('hintme'); root.style.removeProperty('--lift'); H?.down?.(); }
 // moves the page just enough for a tapped passage not to lie under the buttons
 export function clear(e) {
-  const r = e?.getBoundingClientRect(); if (!r) return; const was = parseFloat(root.style.getPropertyValue('--lift')) || 0, d = Math.min(r.bottom - innerHeight + 150, r.top - 32);
+  const r = e?.getBoundingClientRect(); if (!r) return; const was = parseFloat(root.style.getPropertyValue('--lift')) || 0, d = Math.min(r.bottom - innerHeight + (paged() ? 90 : 150), r.top - 32);
   if (paged()) root.style.setProperty('--lift', Math.min(0, was - d) + 'px'); else if (d > 4) { lock = performance.now() + 900; scrollBy({ top: d, behavior: calm() ? 'instant' : 'smooth' }); }
 }
 

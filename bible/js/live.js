@@ -200,14 +200,15 @@ function faithful(said, words) { const a = plain(said), b = plain(words); if (a.
 // A piece the service cannot read is read by the device's own voice, in its turn; the next piece goes to the service again.
 // H: { lang, device, line, sound() the loudspeaker, mouth() opens the line, look(), onMouth(error) }
 function mouthOf(c, H) {
-  const G = c.provider === 'gemini', K = LIVE[c.provider].speaks; let until = 0, spoke = 0, cur = null, recent = '', device = !!K && !K.includes(H.lang.slice(0, 2));
+  const G = c.provider === 'gemini', K = LIVE[c.provider].speaks; let until = 0, spoke = 0, cur = null, recent = '', device = !!K && !K.includes(H.lang.slice(0, 2)), pace = 0;
   const loud = () => !!cur?.loud, playing = () => now() < until || loud(), flight = me => me.run.filter(j => !j.done && !j.dev).length;
   function say(x) { hush(); cur = { ...x, open: !!x.open, q: [], run: [], stop: new AbortController() }; recent = recent.slice(-300); add(x.lines || []); }
   function add(L) { const me = cur; if (!me) return; L = L.map(l => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })).filter(l => /[\p{L}\p{N}]/u.test(l.text)); recent += L.map(l => l.text).join(' '); me.q.push(...L); pump(me); }
+  // follow: a long reading. It is fetched only a little ahead of what is heard, so that nothing is paid for that nobody listens to, in larger pieces, and the line being read is told as it goes.
   // The first sentence goes at once. What comes after it is gathered, so that there are few requests and no gaps.
   function pump(me) {
-    if (cur !== me || !me.q.length || flight(me) >= (G ? 2 : 1)) return; let n = 0; const first = !me.begun, all = me.q.reduce((a, l) => a + l.text.length, 0); if (G && !device && !first && me.open && all < 160 && (flight(me) || until - now() > 2500)) return;
-    const L = []; while (me.q.length && (!L.length || !(me.q[0].turn || first && me.open) && n + me.q[0].text.length < 320)) { const x = me.q.shift(); n += x.text.length; L.push(x); }
+    if (cur !== me || !me.q.length || flight(me) >= (G && !me.follow ? 2 : 1) || me.follow && me.begun && (until - now() > 20000 || me.run.some(j => j.dev))) return; let n = 0; const first = !me.begun, all = me.q.reduce((a, l) => a + l.text.length, 0); if (G && !device && !first && me.open && all < 160 && (flight(me) || until - now() > 2500)) return;
+    const L = []; while (me.q.length && (!L.length || !(me.q[0].turn || first && me.open) && n + me.q[0].text.length < (me.follow ? 400 : 320))) { const x = me.q.shift(); n += x.text.length; L.push(x); }
     me.begun = true; const j = { L, buf: [], dev: device }; me.run.push(j); if (!j.dev) fetchPiece(me, j); step(me); if (me.q.length) pump(me);
   }
   async function fetchPiece(me, j) {
@@ -223,22 +224,27 @@ function mouthOf(c, H) {
   // Plays what stands first in the row.
   function step(me) {
     if (cur !== me) return; const j = me.run[0]; if (!j) return check();
-    if (j.buf.length) { if (!j.some) { j.some = true; const id = j.L[0].id; if (id !== undefined) setTimeout(() => cur === me && me.onLine?.(id), Math.max(0, until - now())); } for (const p of j.buf.splice(0)) { until = Math.max(until, now() + 60) + p.length / 24; H.sound().play(p); } H.look(); }
+    if (j.buf.length) { if (!j.some && me.follow) { j.some = true; j.start = Math.max(until, now() + 60); j.ms = 0; j.at = []; j.size = 0; for (const l of j.L) { j.at.push(j.size); j.size += l.text.length; } (me.trail = me.trail || []).push(j); } else if (!j.some) { j.some = true; const id = j.L[0].id; if (id !== undefined) setTimeout(() => cur === me && me.onLine?.(id), Math.max(0, until - now())); } for (const p of j.buf.splice(0)) { until = Math.max(until, now() + 60) + p.length / 24; if (me.follow) j.ms += p.length / 24; H.sound().play(p); } H.look(); }
     if (j.dev) { if (j.on) return; if (now() < until) return void setTimeout(() => step(me), until - now() + 30); j.on = true; if (j.why) H.onMouth?.(j.why); me.loud = true; H.look(); H.device.say({ lines: j.L, lang: H.lang, onLine: i => cur === me && me.onLine?.(i), onEnd: () => { if (cur !== me) return; me.loud = false; spoke = now(); me.run.shift(); step(me); pump(me); } }); return; }
-    if (j.done) { me.run.shift(); step(me); }
+    if (j.done) { if (me.follow && j.ms) pace = j.ms / j.size; me.run.shift(); step(me); }
+  }
+  // Which line is being heard: by the share of the piece that has been played. Until a piece is whole its length is reckoned from the one before.
+  function trace(me) {
+    const t = now(); while (me.trail[1] && me.trail[1].start <= t) me.trail.shift(); const j = me.trail[0]; if (!j || j.start > t || j.on) return;
+    const all = Math.max(1, j.done ? j.ms : Math.max(j.ms, j.size * (pace || (/\p{Script=Han}/u.test(j.L[0].text) ? 240 : 65)))), p = (t - j.start) / all * j.size; let k = 0; while (k + 1 < j.L.length && j.at[k + 1] <= p) k++; if (j.k !== k) { j.k = k; if (j.L[k].id !== undefined) me.onLine?.(j.L[k].id); }
   }
   function check() { const me = cur; if (me && !me.open && !me.q.length && !me.run.length && now() >= until) { cur = null; spoke = now(); H.look(); me.onEnd?.('done'); } }
   const close = () => { if (cur) { cur.open = false; pump(cur); check(); } };
   function hush() { const me = cur; cur = null; if (me) { me.stop.abort(); if (me.loud) H.device.hush(); } if (now() < until) { spoke = now(); H.sound().flush(); } until = 0; H.look(); }
-  const tick = () => { if (playing()) spoke = now(); if (cur) { pump(cur); check(); } };
+  const tick = () => { if (playing()) spoke = now(); if (cur?.trail) trace(cur); if (cur) { pump(cur); check(); } };
   return { say, add, close, hush, tick, playing, loud, speaking: () => !!cur, spoke: () => spoke, recent: () => recent };
 }
-// Reading aloud with the microphone off. o: { lang, device, onMouth(error) }
+// Reading aloud with the microphone off. o: { lang, device, onMouth(error), keep() }. keep: says that more is coming, so the loudspeaker is not let go; a browser would not give it back without a tap.
 export function createMouth(c, o) {
   const own = c.provider === 'openai' || c.provider === 'custom', stopper = new AbortController(), line = liner(c); let L = null, opening = null, timer = 0;
   const mouth = () => opening = opening || connect(c, own ? 'ear' : 'mouth', o.lang, stopper.signal).then(l => { if (stopper.signal.aborted) return l.close(); L = l; line.set(l); l.onmsg = line.on; l.onclose = () => { L = null; line.set(null); line.lost(); }; }).finally(() => { opening = null; });
   const V = mouthOf(c, { lang: o.lang, device: o.device, line, mouth, sound: boxed, look: () => {}, onMouth: o.onMouth }), hang = () => { L?.close(); L = null; line.set(null); unbox(); };
-  const run = () => { clearInterval(timer); let idle = 0; timer = setInterval(() => { V.tick(); idle = V.speaking() ? 0 : idle + 1; if (idle > 20) { clearInterval(timer); hang(); } }, 60); };  // about a second after the last word everything is let go
+  const run = () => { clearInterval(timer); let idle = 0; timer = setInterval(() => { V.tick(); idle = V.speaking() || o.keep?.() ? 0 : idle + 1; if (idle > 20) { clearInterval(timer); hang(); } }, 60); };  // about a second after the last word everything is let go
   return { say: x => { V.say(x); run(); }, add: V.add, close: V.close, hush: V.hush, speaking: V.speaking, rest: () => { V.hush(); clearInterval(timer); hang(); }, end: () => { V.hush(); clearInterval(timer); stopper.abort(); hang(); } };
 }
 
